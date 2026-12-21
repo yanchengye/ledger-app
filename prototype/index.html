@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>记账 App · 界面原型 v0.1</title>
+<style>
+  :root{
+    --ink:#1d1d1f;
+    --ink-2:#6f6f6c;
+    --ink-3:#999792;
+    --cyan:#16a6a3;
+    --cyan-deep:#0e8f8d;
+    --red:#e5483c;
+    --glass:rgba(255,255,255,.58);
+    --glass-strong:rgba(255,255,255,.78);
+    --glass-line:rgba(255,255,255,.72);
+    --radius:24px;
+    --phone-w:390px;
+    --phone-h:844px;
+  }
+  *{box-sizing:border-box;-webkit-font-smoothing:antialiased;}
+  html,body{margin:0;padding:0;}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue","Noto Sans SC","Microsoft YaHei",sans-serif;
+    color:var(--ink);
+    background:
+      radial-gradient(900px 500px at 12% 0%,rgba(247,178,130,.42),transparent 70%),
+      radial-gradient(900px 600px at 92% 15%,rgba(178,214,230,.38),transparent 70%),
+      #f3ece5;
+    min-height:100vh;
+  }
+  .board{max-width:1500px;margin:0 auto;padding:52px 36px 72px;}
+  .board-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:34px;flex-wrap:wrap;}
+  .eyebrow{font-size:11px;letter-spacing:.22em;font-weight:700;color:#a2765e;margin-bottom:10px;}
+  .board-head h1{font-size:31px;line-height:1.2;margin:0 0 8px;font-weight:700;letter-spacing:-.01em;}
+  .board-head p{margin:0;color:#7c6f66;font-size:14px;line-height:1.6;max-width:560px;}
+  .head-badge{background:rgba(255,255,255,.62);border:1px solid rgba(255,255,255,.8);backdrop-filter:blur(14px);border-radius:16px;padding:12px 18px;font-size:12.5px;color:#7a6c62;line-height:1.7;white-space:nowrap;}
+  .head-badge b{color:#2b2b2b;font-weight:600;}
+
+  .phones{display:flex;justify-content:center;align-items:flex-start;gap:38px;flex-wrap:wrap;}
+  .device{display:flex;flex-direction:column;align-items:center;gap:14px;}
+  .device-label{display:flex;align-items:center;gap:10px;font-size:13px;color:#6f6258;}
+  .device-label .idx{width:24px;height:24px;border-radius:50%;background:rgba(255,255,255,.65);border:1px solid rgba(255,255,255,.9);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#8a6a55;}
+  .device-label b{color:#332a23;font-weight:600;font-size:13.5px;}
+  .phone{
+    width:var(--phone-w);height:var(--phone-h);padding:9px;border-radius:48px;
+    background:linear-gradient(150deg,#262321,#0f0e0d 40%,#221f1c);
+    box-shadow:0 34px 60px -22px rgba(74,48,28,.45),0 2px 0 rgba(255,255,255,.16) inset,0 0 0 1px rgba(40,32,26,.4);
+    position:relative;flex:0 0 auto;
+  }
+  .phone::after{content:"";position:absolute;top:17px;left:50%;transform:translateX(-50%);width:80px;height:20px;border-radius:14px;background:#0d0c0b;z-index:30;}
+  .screen{
+    position:relative;width:100%;height:100%;border-radius:40px;overflow:hidden;
+    background:
+      radial-gradient(420px 330px at 12% 4%,rgba(252,179,120,.95),transparent 72%),
+      radial-gradient(420px 330px at 96% 9%,rgba(250,206,164,.78),transparent 74%),
+      linear-gradient(168deg,#f8c9a3 0%,#f7d6bd 22%,#f5e6da 40%,#eef0e8 58%,#e2eef0 76%,#d5e7f0 100%);
+  }
+  .screen::before{
+    content:"";position:absolute;inset:0;pointer-events:none;
+    background:radial-gradient(520px 300px at 100% 100%,rgba(154,202,236,.42),transparent 70%);
+  }
+  .status{
+    position:relative;z-index:2;height:46px;padding:14px 26px 0;display:flex;align-items:center;justify-content:space-between;
+    font-size:12.5px;font-weight:600;color:#221e1b;letter-spacing:.01em;
+  }
+  .status .right{display:flex;align-items:center;gap:5px;opacity:.86;}
+  .status svg{display:block;}
+  .scroll{position:relative;z-index:2;overflow:hidden;height:calc(100% - 46px);padding-bottom:96px;}
+  .pad{padding:0 18px;}
+
+  /* ---------- glass primitives ---------- */
+  .glass{
+    background:var(--glass);border:1px solid var(--glass-line);
+    backdrop-filter:blur(22px) saturate(140%);-webkit-backdrop-filter:blur(22px) saturate(140%);
+    box-shadow:0 8px 22px -14px rgba(120,80,50,.25);
+  }
+  .icon-btn{
+    width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+    color:#31291f;flex:0 0 auto;border:1px solid var(--glass-line);background:rgba(255,255,255,.36);
+    backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  }
+  .icon-btn.solid{background:rgba(255,255,255,.72);}
+  .num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum";}
+
+  /* ---------- home header ---------- */
+  .home-head{display:flex;align-items:center;gap:11px;padding:4px 4px 0;}
+  .avatar{width:42px;height:42px;border-radius:50%;background:linear-gradient(160deg,#8fcf7d,#58ad56);display:flex;align-items:center;justify-content:center;color:#fff;box-shadow:0 0 0 3px rgba(255,255,255,.55);flex:0 0 auto;overflow:hidden;}
+  .avatar.f{background:linear-gradient(160deg,#f3b7a0,#e08e7a);}
+  .avatar.tiny{width:26px;height:26px;font-size:11px;font-weight:600;box-shadow:0 0 0 2px rgba(255,255,255,.75);}
+  .ledger-name{flex:1;min-width:0;line-height:1.15;}
+  .ledger-name small{display:block;font-size:11px;color:#8a6c57;font-weight:500;margin-bottom:2px;}
+  .ledger-name .ttl{display:flex;align-items:center;gap:5px;font-size:20px;font-weight:700;letter-spacing:-.01em;}
+  .ledger-name .ttl svg{opacity:.65;}
+  .home-tools{display:flex;gap:8px;}
+
+  .month-row{display:flex;align-items:center;gap:8px;margin-top:18px;padding:0 4px;}
+  .chev-btn{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#3a3028;background:rgba(255,255,255,.34);border:1px solid rgba(255,255,255,.6);}
+  .month-txt{font-size:20px;font-weight:650;letter-spacing:.005em;margin:0 2px;}
+  .spacer{flex:1;}
+  .range-pill{display:flex;align-items:center;gap:6px;height:36px;padding:0 15px;border-radius:18px;font-size:13px;font-weight:500;color:#392f26;background:rgba(255,255,255,.46);border:1px solid rgba(255,255,255,.66);}
+
+  /* ---------- overview ---------- */
+  .overview{margin-top:14px;border-radius:26px;padding:16px 18px 14px;position:relative;overflow:hidden;}
+  .overview .top{display:flex;align-items:center;justify-content:space-between;font-size:13px;color:#7c6b5d;}
+  .overview .top .cal{color:#a38f80;}
+  .ov-main{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;}
+  .ov-main .caption{font-size:11px;color:#978574;letter-spacing:.04em;margin-bottom:1px;}
+  .ov-amount{font-size:34px;line-height:1.15;font-weight:700;letter-spacing:-.025em;}
+  .ov-amount .cur{font-size:23px;font-weight:600;margin-right:3px;}
+  .ov-main svg{flex:0 0 auto;margin-top:4px;}
+  .ov-foot{display:flex;justify-content:space-between;gap:10px;margin-top:8px;font-size:12.5px;color:#7f7062;}
+  .ov-foot b{font-weight:600;color:#5b5046;margin-left:2px;}
+  .dot{display:inline-block;width:5px;height:5px;border-radius:50%;background:#9b8c7e;margin-right:5px;vertical-align:2px;}
+  .dot.g{background:#43a989;}
+  .up{color:#3a9e9b;}
+
+  /* ---------- budget cards ---------- */
+  .budgets{display:flex;gap:11px;margin-top:11px;}
+  .budget{flex:1;min-width:0;border-radius:22px;padding:12px 14px 12px;display:flex;flex-direction:column;gap:1px;}
+  .budget .k{font-size:12px;color:#8b7666;font-weight:500;}
+  .budget .v{display:flex;align-items:baseline;gap:3px;margin-top:2px;}
+  .budget .v b{font-size:21px;font-weight:700;letter-spacing:-.01em;}
+  .budget .v span{font-size:10.5px;color:#988879;}
+  .budget .hint{font-size:11px;color:#9a8b7c;margin-top:1px;}
+  .budget .track{height:4px;border-radius:4px;background:rgba(90,70,50,.1);margin-top:9px;overflow:hidden;}
+  .budget .fill{height:100%;border-radius:4px;width:42%;background:linear-gradient(90deg,#3bb7b0,#65c9ad);}
+
+  /* ---------- list section ---------- */
+  .sec-head{display:flex;align-items:center;justify-content:space-between;padding:16px 6px 8px;}
+  .sec-title{display:flex;align-items:center;gap:7px;font-size:14.5px;font-weight:650;}
+  .sec-title::before{content:"";width:4px;height:14px;border-radius:3px;background:var(--cyan);}
+  .sec-more{font-size:12px;color:#9b8a7a;}
+  .bill-list{border-radius:24px;padding:2px 14px 4px;}
+  .bill-day{display:flex;align-items:center;justify-content:space-between;padding:11px 2px 8px;}
+  .bill-day .d{display:flex;align-items:center;gap:3px;font-size:14.5px;font-weight:650;letter-spacing:.005em;color:#2a2420;}
+  .bill-day .sum{font-size:12.5px;color:var(--red);font-weight:550;}
+  .bill-day .sum span{font-weight:500;margin-left:2px;}
+  .bill{display:flex;align-items:center;gap:11px;padding:8px 0;border-top:1px solid rgba(70,55,40,.06);}
+  .cat-ico{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:0 0 auto;color:#6473b6;background:#e5e8f6;}
+  .cat-ico.shop{color:#6d6fb5;background:#e8e6f6;}
+  .cat-ico.home{color:#84963e;background:#e8e8ce;}
+  .cat-ico.car{color:#8a62b0;background:#eee2f4;}
+  .cat-ico.med{color:#c16b80;background:#f6e2e8;}
+  .bill .mid{flex:1;min-width:0;line-height:1.25;}
+  .bill .name{font-size:14.5px;font-weight:550;color:#26201b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .bill .sub{font-size:11.5px;color:#928273;margin-top:3px;display:flex;align-items:center;gap:4px;white-space:nowrap;}
+  .pill-who{display:inline-flex;align-items:center;justify-content:center;height:16px;padding:0 5px;border-radius:5px;background:rgba(255,255,255,.6);font-size:10px;color:#7f6d5d;margin-left:2px;}
+  .bill .amt{font-size:15.5px;font-weight:650;color:var(--red);letter-spacing:-.01em;white-space:nowrap;}
+
+  /* ---------- tab bar ---------- */
+  .tabbar{
+    position:absolute;z-index:20;left:14px;right:14px;bottom:14px;height:62px;border-radius:31px;
+    background:rgba(255,255,255,.66);border:1px solid rgba(255,255,255,.86);
+    backdrop-filter:blur(28px) saturate(160%);-webkit-backdrop-filter:blur(28px) saturate(160%);
+    box-shadow:0 14px 34px -16px rgba(80,60,40,.35),0 1px 0 rgba(255,255,255,.8) inset;
+    display:flex;align-items:center;justify-content:space-around;padding:0 6px;
+  }
+  .tab{display:flex;flex-direction:column;align-items:center;gap:3px;color:#8b8279;font-size:10px;font-weight:500;width:52px;line-height:1;}
+  .tab svg{display:block;}
+  .tab.active{color:var(--cyan);font-weight:650;}
+  .fab{
+    width:48px;height:48px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;
+    background:linear-gradient(150deg,#4cc8bd,#0e9a97);
+    box-shadow:0 9px 18px -6px rgba(18,150,147,.6),0 0 0 4px rgba(255,255,255,.62);
+    transform:translateY(-14px);flex:0 0 auto;
+  }
+
+  /* ---------- page 2 : add ---------- */
+  .topbar{display:flex;align-items:center;justify-content:space-between;padding:2px 4px 0;}
+  .topbar .t{font-size:19px;font-weight:700;letter-spacing:-.01em;}
+  .topbar .left{display:flex;align-items:center;gap:10px;}
+  .ledger-chip{display:flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:15px;font-size:11.5px;color:#5e4d3e;background:rgba(255,255,255,.55);border:1px solid rgba(255,255,255,.78);}
+  .ledger-chip .sq{width:7px;height:7px;border-radius:2px;background:var(--cyan);}
+  .seg-wrap{display:flex;justify-content:center;margin-top:12px;}
+  .seg{display:flex;width:168px;height:36px;padding:3px;border-radius:18px;background:rgba(255,255,255,.42);border:1px solid rgba(255,255,255,.66);}
+  .seg .on{flex:1;border-radius:15px;background:rgba(255,255,255,.92);box-shadow:0 3px 8px -4px rgba(80,60,40,.35);display:flex;align-items:center;justify-content:center;font-size:12.5px;font-weight:650;color:#2a2622;}
+  .seg .off{flex:1;display:flex;align-items:center;justify-content:center;font-size:12.5px;color:#8c7e70;}
+  .amount-box{text-align:center;margin-top:12px;}
+  .amount-value{font-size:48px;font-weight:700;letter-spacing:-.03em;line-height:1.12;color:#201b16;}
+  .amount-value .cur{font-size:26px;font-weight:600;margin-right:4px;opacity:.75;}
+  .amount-value .caret{display:inline-block;width:2px;height:38px;background:var(--cyan);vertical-align:-5px;margin-left:2px;animation:blink 1.4s step-end infinite;}
+  @keyframes blink{50%{opacity:0;}}
+  .amount-sub{font-size:11px;color:#988574;margin-top:2px;letter-spacing:.02em;}
+
+  .cats{display:grid;grid-template-columns:repeat(4,1fr);gap:7px 4px;margin-top:12px;padding:0 2px;}
+  .cat{display:flex;flex-direction:column;align-items:center;gap:4px;padding:5px 0 4px;border-radius:16px;}
+  .cat .cico{width:41px;height:41px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.42);border:1px solid rgba(255,255,255,.6);color:#786a5c;}
+  .cat .cn{font-size:11px;color:#7a6d60;font-weight:500;}
+  .cat.sel{background:rgba(255,255,255,.66);border:1px solid rgba(255,255,255,.95);box-shadow:0 4px 12px -8px rgba(80,60,40,.35);}
+  .cat.sel .cico{background:linear-gradient(150deg,#54c9bd,#12a09c);color:#fff;border-color:transparent;box-shadow:0 7px 14px -7px rgba(15,150,145,.65);}
+  .cat.sel .cn{color:#0f8d8a;font-weight:650;}
+
+  .note-row{display:flex;align-items:center;gap:8px;height:40px;margin-top:4px;padding:0 13px;border-radius:14px;background:rgba(255,255,255,.5);border:1px solid rgba(255,255,255,.74);font-size:12.5px;}
+  .note-row .ph{color:#a89a8b;flex:1;}
+  .note-row .val{color:#3a3028;flex:1;font-weight:500;}
+  .note-row .count{font-size:10px;color:#a99b8d;}
+  .meta-card{margin-top:7px;border-radius:16px;background:rgba(255,255,255,.5);border:1px solid rgba(255,255,255,.74);padding:0 13px;}
+  .meta{display:flex;align-items:center;justify-content:space-between;height:31px;font-size:11.5px;color:#8c7d6e;}
+  .meta + .meta{border-top:1px solid rgba(70,55,40,.06);}
+  .meta .mval{display:flex;align-items:center;gap:4px;color:#3a3028;font-weight:500;}
+  .meta .mval .mini-av{width:17px;height:17px;border-radius:50%;background:linear-gradient(160deg,#8fcf7d,#58ad56);}
+
+  .keypad{display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:46px;gap:7px;margin-top:8px;}
+  .key{border-radius:14px;background:rgba(255,255,255,.5);border:1px solid rgba(255,255,255,.7);display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:600;color:#2d2722;}
+  .key.fn{font-size:12px;font-weight:550;color:#6e6153;background:rgba(255,255,255,.32);border-color:rgba(255,255,255,.5);}
+  .key.save{grid-column:4;grid-row:2 / span 3;background:linear-gradient(160deg,#3fc0b6,#0d9895);color:#fff;font-size:15px;letter-spacing:.12em;border-color:rgba(255,255,255,.35);box-shadow:0 12px 22px -12px rgba(12,140,136,.7);flex-direction:column;gap:2px;}
+  .key.save small{font-size:9px;font-weight:500;letter-spacing:.04em;opacity:.8;}
+  .key.zero{grid-column:span 2;justify-content:flex-start;padding-left:34px;}
+  .key:active{transform:scale(.97);}
+
+  /* ---------- page 3 : family ---------- */
+  .family-cover{margin-top:12px;border-radius:26px;padding:18px 18px 16px;position:relative;overflow:hidden;}
+  .family-cover::after{content:"";position:absolute;right:-34px;top:-40px;width:160px;height:160px;border-radius:50%;background:radial-gradient(circle at 30% 30%,rgba(255,214,170,.75),rgba(255,214,170,0) 70%);}
+  .family-cover .cap{display:flex;align-items:center;gap:6px;font-size:11px;color:#9a7d62;letter-spacing:.05em;}
+  .family-cover .cap .dotc{width:5px;height:5px;border-radius:50%;background:var(--cyan);}
+  .family-cover h2{font-size:25px;margin:5px 0 2px;font-weight:700;letter-spacing:-.01em;}
+  .family-cover .meta-line{font-size:11.5px;color:#8f7c6b;}
+  .family-cover .row{display:flex;align-items:center;justify-content:space-between;margin-top:14px;position:relative;z-index:2;}
+  .face-stack{display:flex;align-items:center;}
+  .face-stack .avatar{border:2px solid rgba(255,255,255,.85);width:32px;height:32px;box-shadow:none;margin-left:-7px;}
+  .face-stack .avatar:first-child{margin-left:0;}
+  .face-stack .plus{width:32px;height:32px;border-radius:50%;margin-left:-7px;background:rgba(255,255,255,.6);border:1px dashed rgba(155,135,112,.45);color:#8b7968;display:flex;align-items:center;justify-content:center;font-size:16px;}
+  .invite-btn{display:flex;align-items:center;gap:5px;height:36px;padding:0 17px;border-radius:18px;background:linear-gradient(150deg,#43c0b5,#0e9a97);color:#fff;font-size:12.5px;font-weight:600;box-shadow:0 12px 20px -12px rgba(10,140,136,.75);}
+
+  .share-card{margin-top:11px;border-radius:24px;padding:14px 16px 10px;}
+  .share-head{display:flex;align-items:center;justify-content:space-between;}
+  .share-head .h{font-size:14px;font-weight:650;}
+  .live{display:flex;align-items:center;gap:5px;font-size:10.5px;color:#4f9c86;}
+  .live i{width:6px;height:6px;border-radius:50%;background:#3fb890;box-shadow:0 0 0 3px rgba(63,184,144,.16);}
+  .member-stat{display:flex;align-items:center;gap:9px;padding:10px 0 8px;border-top:1px solid rgba(70,55,40,.06);}
+  .member-stat:first-of-type{border-top:none;}
+  .member-stat .ms-name{width:56px;flex:0 0 auto;font-size:12.5px;font-weight:550;color:#3a3028;}
+  .member-stat .bar{flex:1;height:5px;border-radius:4px;background:rgba(90,70,50,.09);overflow:hidden;}
+  .member-stat .bar i{display:block;height:100%;border-radius:4px;}
+  .member-stat .bar i.me{width:41%;background:linear-gradient(90deg,#36b5ac,#72cbb2);}
+  .member-stat .bar i.her{width:59%;background:linear-gradient(90deg,#f0b17e,#f3c9a0);}
+  .member-stat .ms-amt{width:78px;text-align:right;font-size:12.5px;font-weight:600;color:#332a23;}
+  .share-total{display:flex;justify-content:space-between;align-items:baseline;border-top:1px solid rgba(70,55,40,.07);padding:9px 2px 2px;font-size:11.5px;color:#8a7a6b;}
+  .share-total b{font-size:16px;color:#2a231d;font-weight:700;}
+
+  .members-card{margin-top:11px;border-radius:24px;padding:12px 16px 4px;}
+  .mc-head{display:flex;align-items:center;justify-content:space-between;font-size:13.5px;font-weight:650;padding-bottom:9px;}
+  .mc-head span{font-size:10.5px;color:#9b8a7a;font-weight:400;}
+  .member-row{display:flex;align-items:center;gap:9px;padding:7px 0;border-top:1px solid rgba(70,55,40,.06);}
+  .member-row .m-name{font-size:12.5px;font-weight:550;color:#322a24;display:flex;align-items:center;gap:6px;}
+  .role{font-size:9px;padding:2px 6px;border-radius:5px;background:rgba(22,166,163,.1);color:#128c89;font-weight:500;}
+  .role.plain{background:rgba(120,100,80,.1);color:#8a7766;}
+  .member-row .m-sub{font-size:10px;color:#9a8b7b;margin-top:2px;}
+  .member-row .m-right{margin-left:auto;font-size:10.5px;color:#9a8b7b;}
+  .invite-row{display:flex;align-items:center;gap:8px;border-top:1px dashed rgba(120,100,80,.22);padding:9px 0 7px;font-size:11px;color:#8a7766;}
+  .invite-row .code{font-weight:600;letter-spacing:.16em;color:#5d4d3e;font-size:12px;}
+  .invite-row .revoke{margin-left:auto;color:#c1695d;font-size:10.5px;}
+
+  .privacy{margin-top:11px;display:flex;gap:8px;align-items:flex-start;padding:0 8px;font-size:10.5px;line-height:1.6;color:#8a7b6c;}
+  .privacy svg{flex:0 0 auto;margin-top:2px;opacity:.7;}
+
+  /* ---------- tokens strip ---------- */
+  .tokens{display:flex;flex-wrap:wrap;gap:12px;margin-top:56px;}
+  .token-card{flex:1 1 260px;background:rgba(255,255,255,.56);border:1px solid rgba(255,255,255,.8);backdrop-filter:blur(14px);border-radius:20px;padding:16px 18px;}
+  .token-card h4{margin:0 0 8px;font-size:13px;font-weight:650;color:#45382e;}
+  .token-card p{margin:0;font-size:12px;line-height:1.7;color:#7d6e61;}
+  .swatches{display:flex;gap:10px;margin-top:4px;flex-wrap:wrap;}
+  .sw{display:flex;flex-direction:column;align-items:flex-start;gap:4px;font-size:10px;color:#8c7c6d;}
+  .sw i{width:36px;height:26px;border-radius:8px;display:block;border:1px solid rgba(255,255,255,.8);}
+
+  @media (max-width:1260px){.board{padding:36px 20px 56px;}}
+  @media (max-width:520px){
+    :root{--phone-w:min(390px,94vw);}
+    .board{padding:22px 8px 44px;}
+    .phone{height:calc(var(--phone-w) * 2.164);border-radius:36px;padding:7px;}
+    .screen{border-radius:30px;transform-origin:top left;}
+  }
+  body.single{background:#e9e1d8;}
+  body.single .board-head,body.single .tokens,body.single .device-label,body.single .device:not(.is-target){display:none;}
+  body.single .board{padding:0;}
+  body.single .phones{gap:0;}
+  body.single .phone{border-radius:0;padding:0;width:var(--phone-w);height:var(--phone-h);}
+  body.single .phone::after{display:none;}
+  body.single .screen{border-radius:0;}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M15.8 15.8 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.4" height="6.4" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><rect x="13.6" y="4" width="6.4" height="6.4" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><rect x="4" y="13.6" width="6.4" height="6.4" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><rect x="13.6" y="13.6" width="6.4" height="6.4" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="m10 6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-person" viewBox="0 0 24 24"><circle cx="12" cy="8.2" r="3.7" fill="currentColor"/><path d="M4.8 20c.5-3.9 3.3-6.2 7.2-6.2s6.7 2.3 7.2 6.2z" fill="currentColor"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.8 12 4l8 6.8V19a1 1 0 0 1-1 1h-4.6v-5.3H9.6V20H5a1 1 0 0 1-1-1z" fill="currentColor"/></symbol>
+    <symbol id="i-pie" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9h-9z" fill="currentColor"/><path d="M13.5 2.3A9 9 0 0 1 21.7 10.5h-8.2z" fill="currentColor" opacity=".55"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5 20c.6-3.6 3.2-5.6 7-5.6s6.4 2 7 5.6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+    <symbol id="i-people" viewBox="0 0 24 24"><circle cx="9" cy="8.2" r="3.3" fill="currentColor"/><path d="M2.6 19.4c.4-3.4 2.9-5.3 6.4-5.3s6 1.9 6.4 5.3z" fill="currentColor"/><circle cx="17.3" cy="9.4" r="2.6" fill="currentColor" opacity=".62"/><path d="M15.3 14.4c3.2-.3 5.6 1.3 6.1 4.4h-3.5a6.9 6.9 0 0 0-2.6-4.4z" fill="currentColor" opacity=".62"/></symbol>
+    <symbol id="i-fork" viewBox="0 0 24 24"><path d="M7.2 3.5v6.2a2.3 2.3 0 0 0 4.6 0V3.5M9.5 3.5v17M16.3 20.5V3.5c2 1.4 3 3.6 3 6.2 0 2.2-1 3.6-3 4.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-bag" viewBox="0 0 24 24"><path d="M6 8.5h12l1 11.5H5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 9V7a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M11.2 3 5.4 13.3h5.3L8 21l7.4-11.4h-5.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+    <symbol id="i-car" viewBox="0 0 24 24"><path d="M4 14.5 6 8.5h12l2 6v4H4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><circle cx="7.6" cy="16" r="1.7" fill="currentColor"/><circle cx="16.4" cy="16" r="1.7" fill="currentColor"/></symbol>
+    <symbol id="i-cup" viewBox="0 0 24 24"><path d="M5 6.5h11v8a4 4 0 0 1-4 4h-3a4 4 0 0 1-4-4z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M16 8.5h1.8a2.4 2.4 0 0 1 0 4.8H16M4 21h13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-med" viewBox="0 0 24 24"><path d="M12 20.2S4.2 15.6 4.2 9.6A3.9 3.9 0 0 1 12 7.8a3.9 3.9 0 0 1 7.8 1.8c0 6-7.8 10.6-7.8 10.6z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 10.2v4M10 12.2h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-ellipsis" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="18" cy="12" r="1.4" fill="currentColor"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8.2 10.5V8a3.8 3.8 0 0 1 7.6 0v2.5" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="m5 19 .8-4L16 4.8a1.6 1.6 0 0 1 2.3 0l.9.9a1.6 1.6 0 0 1 0 2.3L8.9 18.2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+    <symbol id="i-backspace" viewBox="0 0 24 24"><path d="M9 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6-7z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="m12 9.5 5 5m0-5-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14.5" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M4 10h16M8.5 3.5v3.5M15.5 3.5v3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-set" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 3.5v2.2M12 18.3v2.2M20.5 12h-2.2M5.7 12H3.5M18 6l-1.6 1.6M7.6 16.4 6 18M18 18l-1.6-1.6M7.6 7.6 6 6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+  </defs>
+</svg>
+
+<main class="board">
+  <header class="board-head">
+    <div>
+      <div class="eyebrow">UI PROTOTYPE · v0.1</div>
+      <h1>记账 App · 界面原型</h1>
+      <p>沿用你给的设计参考：暖橙 → 青蓝的柔和渐变底、大圆角毛玻璃卡片、青绿色主色与红色支出数字。三个核心页面覆盖「首页看账 · 记一笔 · 家庭共享」。</p>
+    </div>
+    <div class="head-badge"><b>390 × 844</b> · 安卓 / iOS 通用<br>底栏 5 格，中间青色「＋」为记账入口</div>
+  </header>
+
+  <div class="phones">
+
+    <!-- =============== PAGE 1 : HOME =============== -->
+    <div class="device is-target" id="p1">
+      <div class="phone">
+        <div class="screen">
+          <div class="status">
+            <span>16:49</span>
+            <span class="right">
+              <svg width="15" height="11" viewBox="0 0 15 11"><rect x="0" y="7" width="2.5" height="4" rx=".8" fill="currentColor"/><rect x="4" y="5" width="2.5" height="6" rx=".8" fill="currentColor"/><rect x="8" y="2.5" width="2.5" height="8.5" rx=".8" fill="currentColor"/><rect x="12" y="0" width="2.5" height="11" rx=".8" fill="currentColor"/></svg>
+              <svg width="15" height="11" viewBox="0 0 24 18"><path d="M12 16.5 2 7.2a15 15 0 0 1 20 0z" fill="none" stroke="currentColor" stroke-width="2.4"/></svg>
+              <svg width="22" height="11" viewBox="0 0 24 12"><rect x="1" y="1" width="19" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="3" y="3" width="13" height="6" rx="1.5" fill="currentColor"/><rect x="21.3" y="4" width="1.6" height="4" rx=".8" fill="currentColor"/></svg>
+            </span>
+          </div>
+
+          <div class="scroll" style="padding-bottom:0;">
+            <div class="pad" style="padding-top:2px;">
+              <div class="home-head">
+                <div class="avatar"><svg width="25" height="25" viewBox="0 0 24 24"><use href="#i-person"/></svg></div>
+                <div class="ledger-name">
+                  <small>家庭账本 · 2 人</small>
+                  <div class="ttl">我们的小家<svg width="16" height="16" viewBox="0 0 24 24"><use href="#i-down"/></svg></div>
+                </div>
+                <div class="home-tools">
+                  <span class="icon-btn"><svg width="19" height="19" viewBox="0 0 24 24"><use href="#i-search"/></svg></span>
+                  <span class="icon-btn"><svg width="19" height="19" viewBox="0 0 24 24"><use href="#i-grid"/></svg></span>
+                </div>
+              </div>
+
+              <div class="month-row">
+                <span class="chev-btn"><svg width="17" height="17" viewBox="0 0 24 24"><use href="#i-left"/></svg></span>
+                <span class="month-txt num">2026年12月</span>
+                <span class="chev-btn"><svg width="17" height="17" viewBox="0 0 24 24"><use href="#i-right"/></svg></span>
+                <span class="spacer"></span>
+                <span class="range-pill">按月显示<svg width="14" height="14" viewBox="0 0 24 24"><use href="#i-down"/></svg></span>
+              </div>
+
+              <div class="overview glass">
+                <div class="top"><span>收支总览</span><span class="cal">收支日历 ›</span></div>
+                <div class="ov-main">
+                  <div>
+                    <div class="caption">本月支出</div>
+                    <div class="ov-amount num"><span class="cur">¥</span>5,286.40</div>
+                  </div>
+                  <svg width="146" height="54" viewBox="0 0 146 54" fill="none">
+                    <path d="M2 47 H26 C31 47 31 21 37 21 C43 21 44 36 49 36 C54 36 55 27 60 27 C65 27 64 40 70 40 C75 40 76 32 81 32 C86 32 89 40 94 40 C100 40 104 37 110 37 C118 37 122 45 130 45 C136 45 141 46 144 46" stroke="#17a3a0" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+                    <path d="M2 47 H26 C31 47 31 21 37 21 C43 21 44 36 49 36 C54 36 55 27 60 27 C65 27 64 40 70 40 C75 40 76 32 81 32 C86 32 89 40 94 40 C100 40 104 37 110 37 C118 37 122 45 130 45 C136 45 141 46 144 46 V54 H2Z" fill="url(#sparkfill)"/>
+                    <defs><linearGradient id="sparkfill" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#18a5a1" stop-opacity=".16"/><stop offset="1" stop-color="#18a5a1" stop-opacity="0"/></linearGradient></defs>
+                  </svg>
+                </div>
+                <div class="ov-foot">
+                  <span><i class="dot g"></i>收入<b class="num">¥13,000.00</b></span>
+                  <span><i class="dot"></i>结余<b class="num up">+¥7,713.60</b></span>
+                </div>
+              </div>
+
+              <div class="budgets">
+                <div class="budget glass">
+                  <div class="k">月度预算</div>
+                  <div class="v"><b class="num">¥2,520</b><span class="num">/ ¥6,000</span></div>
+                  <div class="hint">已用 42% · 还剩 9 天</div>
+                  <div class="track"><div class="fill"></div></div>
+                </div>
+                <div class="budget glass">
+                  <div class="k">年度预算</div>
+                  <div class="v"><b>未设置</b></div>
+                  <div class="hint">点击卡片设置预算</div>
+                  <div class="track"></div>
+                </div>
+              </div>
+
+              <div class="sec-head"><div class="sec-title">近期账单</div><div class="sec-more">查看更多 ›</div></div>
+
+              <div class="bill-list glass">
+                <div class="bill-day">
+                  <span class="d">2026-12-18<svg width="13" height="13" viewBox="0 0 24 24"><use href="#i-down"/></svg></span>
+                  <span class="sum">支 ¥92.70</span>
+                </div>
+                <div class="bill">
+                  <div class="cat-ico"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#i-fork"/></svg></div>
+                  <div class="mid"><div class="name">餐饮</div><div class="sub">21:55 · 午饭<span class="pill-who">我</span></div></div>
+                  <div class="amt num">−¥25.00</div>
+                </div>
+                <div class="bill">
+                  <div class="cat-ico shop"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#i-bag"/></svg></div>
+                  <div class="mid"><div class="name">购物</div><div class="sub">21:35 · 网购<span class="pill-who">她</span></div></div>
+                  <div class="amt num">−¥32.00</div>
+                </div>
+                <div class="bill">
+                  <div class="cat-ico"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#i-fork"/></svg></div>
+                  <div class="mid"><div class="name">餐饮</div><div class="sub">21:55 · 晚饭<span class="pill-who">我</span></div></div>
+                  <div class="amt num">−¥20.00</div>
+                </div>
+                <div class="bill">
+                  <div class="cat-ico home"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#i-bolt"/></svg></div>
+                  <div class="mid"><div class="name">住房·电费</div><div class="sub">11:10 · 电费<span class="pill-who">她</span></div></div>
+                  <div class="amt num">−¥10.00</div>
+                </div>
+                <div class="bill">
+                  <div class="cat-ico car"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#i-car"/></svg></div>
+                  <div class="mid"><div class="name">交通·打车</div><div class="sub">07:55 · 上班<span class="pill-who">我</span></div></div>
+                  <div class="amt num">−¥5.70</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <nav class="tabbar">
+            <span class="tab active"><svg width="21" height="21" viewBox="0 0 24 24"><use href="#i-home"/></svg>首页</span>
+            <span class="tab"><svg width="21" height="21" viewBox="0 0 24 24"><use href="#i-pie"/></svg>统计</span>
+            <span class="fab"><svg width="22" height="22" viewBox="0 0 24 24"><use href="#i-plus"/></svg></span>
+            <span class="tab"><svg width="21" height="21" viewBox="0 0 24 24"><use href="#i-people"/></svg>家庭</span>
+            <span class="tab"><svg width="21" height="21" viewBox="0 0 24 24"><use href="#i-user"/></svg>我的</span>
+          </nav>
+        </div>
+      </div>
+      <div class="device-label"><span class="idx">01</span><b>首页 · 家庭账单</b>收支总览 / 预算 / 近期账单</div>
+    </div>
+
+    <!-- =============== PAGE 2 : ADD =============== -->
+    <div class="device is-target" id="p2">
+      <div class="phone">
+        <div class="screen">
+          <div class="status">
+            <span>16:49</span>
+            <span class="right">
+              <svg width="15" height="11" viewBox="0 0 15 11"><rect x="0" y="7" width="2.5" height="4" rx=".8" fill="currentColor"/><rect x="4" y="5" width="2.5" height="6" rx=".8" fill="currentColor"/><rect x="8" y="2.5" width="2.5" height="8.5" rx=".8" fill="currentColor"/><rect x="12" y="0" width="2.5" height="11" rx=".8" fill="currentColor"/></svg>
+              <svg width="15" height="11" viewBox="0 0 24 18"><path d="M12 16.5 2 7.2a15 15 0 0 1 20 0z" fill="none" stroke="currentColor" stroke-width="2.4"/></svg>
+              <svg width="22" height="11" viewBox="0 0 24 12"><rect x="1" y="1" width="19" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="3" y="3" width="13" height="6" rx="1.5" fill="currentColor"/><rect x="21.3" y="4" width="1.6" height="4" rx=".8" fill="currentColor"/></svg>
+            </span>
+          </div>
+
+          <div class="scroll" style="overflow:hidden;padding-bottom:0;">
+            <div class="pad" style="padding-top:0;">
+              <div class="topbar">
+                <div class="left">
+                  <span class="icon-btn solid"><svg width="18" height="18" viewBox="0 0 24 24"><use href="#i-left"/></svg></span>
+                  <span class="t">记一笔</span>
+                </div>
+                <span class="ledger-chip"><i class="sq"></i>我们的小家</span>
+              </div>
+
+              <div class="seg-wrap"><div class="seg"><span class="on">支出</span><span class="off">收入</span></div></div>
+
+              <div class="amount-box">
+                <div class="amount-value num"><span class="cur">¥</span>25.00<span class="caret"></span></div>
+                <div class="amount-sub">家庭账本 · 支出</div>
+              </div>
+
+              <div class="cats">
+                <div class="cat sel"><div class="cico"><svg width="21" height="21" viewBox="0 0 24 24"><use href="#i-fork"/></svg></div><span class="cn">餐饮</span></div>
+                <div class="cat"><div class="cico"><svg width="21" height="21" viewBox="0 0 24 24"><use href="#i-bag"/></svg></div><span class="cn">购物</span></div>
+                <div class="cat"><div class="cico"><svg width="21" height="21" viewBox="0 0 24 24"><use href="#i-cup"/></svg></div><span class="cn">日用</span></div>
+                <div class="cat"><div class="cico"><svg width="21" height="21" viewBox="0 0 24 24"><use href="#i-bolt"/></svg></div><span class="cn">住房</span></div>
+                <div class="cat"><div class="cico"><svg width="21" height="21" viewBox="0 0 24 24"><use href="#i-car"/></svg></div><span class="cn">交通</span></div>
+                <div class="cat"><div class="cico"><svg width="21" height="21" viewBox="0 0 24 24"><use href="#i-med"/></svg></div><span class="cn">医疗</span></div>
+                <div class="cat"><div class="cico"><svg width="21" height="21" viewBox="0 0 24 24"><use href="#i-bag"/></svg></div><span class="cn">教育</span></div>
+                <div class="cat"><div class="cico"><svg width="21" height="21" viewBox="0 0 24 24"><use href="#i-ellipsis"/></svg></div><span class="cn">更多</span></div>
+              </div>
+
+              <div class="note-row">
+                <svg width="15" height="15" viewBox="0 0 24 24"><use href="#i-edit"/></svg>
+                <span class="val">午饭</span>
+                <span class="count">2 / 200</span>
+              </div>
+
+              <div class="meta-card">
+                <div class="meta"><span>日期</span><span class="mval">今天 · 12月18日<svg width="13" height="13" viewBox="0 0 24 24"><use href="#i-right"/></svg></span></div>
+                <div class="meta"><span>付款人</span><span class="mval"><i class="mini-av"></i>我<svg width="13" height="13" viewBox="0 0 24 24"><use href="#i-right"/></svg></span></div>
+              </div>
+
+              <div class="keypad">
+                <div class="key num">1</div><div class="key num">2</div><div class="key num">3</div>
+                <div class="key fn"><svg width="20" height="20" viewBox="0 0 24 24"><use href="#i-backspace"/></svg></div>
+                <div class="key num">4</div><div class="key num">5</div><div class="key num">6</div>
+                <div class="key save">保存<small>记一笔</small></div>
+                <div class="key num">7</div><div class="key num">8</div><div class="key num">9</div>
+                <div class="key num zero">0</div><div class="key num">.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="device-label"><span class="idx">02</span><b>记一笔</b>自定义数字键盘 / 8 个常用分类</div>
+    </div>
+
+    <!-- =============== PAGE 3 : FAMILY =============== -->
+    <div class="device is-target" id="p3">
+      <div class="phone">
+        <div class="screen">
+          <div class="status">
+            <span>16:49</span>
+            <span class="right">
+              <svg width="15" height="11" viewBox="0 0 15 11"><rect x="0" y="7" width="2.5" height="4" rx=".8" fill="currentColor"/><rect x="4" y="5" width="2.5" height="6" rx=".8" fill="currentColor"/><rect x="8" y="2.5" width="2.5" height="8.5" rx=".8" fill="currentColor"/><rect x="12" y="0" width="2.5" height="11" rx=".8" fill="currentColor"/></svg>
+              <svg width="15" height="11" viewBox="0 0 24 18"><path d="M12 16.5 2 7.2a15 15 0 0 1 20 0z" fill="none" stroke="currentColor" stroke-width="2.4"/></svg>
+              <svg width="22" height="11" viewBox="0 0 24 12"><rect x="1" y="1" width="19" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1.4"/><rect x="3" y="3" width="13" height="6" rx="1.5" fill="currentColor"/><rect x="21.3" y="4" width="1.6" height="4" rx=".8" fill="currentColor"/></svg>
+            </span>
+          </div>
+
+          <div class="scroll" style="padding-bottom:0;">
+            <div class="pad" style="padding-top:3px;">
+              <div class="topbar">
+                <span class="t">家庭共享</span>
+                <span class="icon-btn solid"><svg width="18" height="18" viewBox="0 0 24 24"><use href="#i-set"/></svg></span>
+              </div>
+
+              <div class="family-cover glass">
+                <div class="cap"><i class="dotc"></i>家庭账本 · 仅成员可见</div>
+                <h2>我们的小家</h2>
+                <div class="meta-line">创建于 2026-11-02 · 2 位成员</div>
+                <div class="row">
+                  <div class="face-stack">
+                    <div class="avatar tiny"><svg width="16" height="16" viewBox="0 0 24 24"><use href="#i-person"/></svg></div>
+                    <div class="avatar tiny f"><span>她</span></div>
+                    <div class="plus">+</div>
+                  </div>
+                  <div class="invite-btn"><svg width="14" height="14" viewBox="0 0 24 24"><use href="#i-plus"/></svg>邀请家人</div>
+                </div>
+              </div>
+
+              <div class="share-card glass">
+                <div class="share-head">
+                  <span class="h">本月成员支出</span>
+                  <span class="live"><i></i>实时同步中</span>
+                </div>
+                <div class="member-stat">
+                  <span class="ms-name">我 · 账主</span>
+                  <span class="bar"><i class="me"></i></span>
+                  <span class="ms-amt num">¥2,156.40</span>
+                </div>
+                <div class="member-stat">
+                  <span class="ms-name">她</span>
+                  <span class="bar"><i class="her"></i></span>
+                  <span class="ms-amt num">¥3,130.00</span>
+                </div>
+                <div class="share-total"><span>家庭总支出 · 12 月</span><b class="num">¥5,286.40</b></div>
+              </div>
+
+              <div class="members-card glass">
+                <div class="mc-head">成员 <span>2 人</span></div>
+                <div class="member-row">
+                  <div class="avatar tiny"><svg width="15" height="15" viewBox="0 0 24 24"><use href="#i-person"/></svg></div>
+                  <div><div class="m-name">我<span class="role">账主</span></div><div class="m-sub">可以管理全部记录</div></div>
+                  <span class="m-right">已加入</span>
+                </div>
+                <div class="member-row">
+                  <div class="avatar tiny f"><span>她</span></div>
+                  <div><div class="m-name">她<span class="role plain">成员</span></div><div class="m-sub">只能改删自己记的账</div></div>
+                  <span class="m-right">已加入</span>
+                </div>
+                <div class="invite-row">
+                  <svg width="13" height="13" viewBox="0 0 24 24"><use href="#i-lock"/></svg>
+                  <span>未使用的邀请码</span><span class="code">K7M2·QX</span>
+                  <span class="revoke">撤销</span>
+                </div>
+              </div>
+
+              <div class="privacy">
+                <svg width="13" height="13" viewBox="0 0 24 24"><use href="#i-lock"/></svg>
+                <span>个人账本始终只有自己可见；加入家庭后，你记在家庭账本里的记录所有成员都能看到。</span>
+              </div>
+            </div>
+          </div>
+
+          <nav class="tabbar">
+            <span class="tab"><svg width="21" height="21" viewBox="0 0 24 24"><use href="#i-home"/></svg>首页</span>
+            <span class="tab"><svg width="21" height="21" viewBox="0 0 24 24"><use href="#i-pie"/></svg>统计</span>
+            <span class="fab"><svg width="22" height="22" viewBox="0 0 24 24"><use href="#i-plus"/></svg></span>
+            <span class="tab active"><svg width="21" height="21" viewBox="0 0 24 24"><use href="#i-people"/></svg>家庭</span>
+            <span class="tab"><svg width="21" height="21" viewBox="0 0 24 24"><use href="#i-user"/></svg>我的</span>
+          </nav>
+        </div>
+      </div>
+      <div class="device-label"><span class="idx">03</span><b>家庭共享</b>邀请加入 / 成员支出 / 权限说明</div>
+    </div>
+  </div>
+
+  <section class="tokens">
+    <div class="token-card">
+      <h4>配色 Token</h4>
+      <div class="swatches">
+        <span class="sw"><i style="background:linear-gradient(160deg,#f8c29a,#f5e6da)"></i>暖橙渐变</span>
+        <span class="sw"><i style="background:linear-gradient(160deg,#e2eef0,#d5e7f0)"></i>青蓝渐变</span>
+        <span class="sw"><i style="background:#16a6a3"></i>主色 #16A6A3</span>
+        <span class="sw"><i style="background:#e5483c"></i>支出 #E5483C</span>
+        <span class="sw"><i style="background:#1d1d1f"></i>文字 #1D1D1F</span>
+      </div>
+    </div>
+    <div class="token-card">
+      <h4>形状与材质</h4>
+      <p>卡片圆角 22–26px，胶囊按钮圆角 18px；半透明白玻璃 <b>rgba(255,255,255,.58)</b> + 1px 高光描边 + 22px 模糊；阴影只用大模糊低透明度，避免脏。</p>
+    </div>
+    <div class="token-card">
+      <h4>实现提示</h4>
+      <p>用 Flutter 的 <b>BackdropFilter(ImageFilter.blur)</b> 做玻璃；渐变用 <b>LinearGradient</b>；数字用 <b>tabular figures</b>；分类图标统一 21px 线性图标放在 40px 圆底上。</p>
+    </div>
+  </section>
+</main>
+
+<script>
+  const m = new URLSearchParams(location.search).get('screen');
+  if (m) {
+    document.body.classList.add('single');
+    document.querySelectorAll('.device').forEach(el => el.classList.remove('is-target'));
+    const t = document.getElementById('p' + m);
+    if (t) t.classList.add('is-target');
+  }
+</script>
+</body>
+</html>
