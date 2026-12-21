@@ -143,6 +143,19 @@ void main() {
     expect(ledgers, hasLength(2));
   });
 
+  test('signing in claims personal ledgers created as local', () async {
+    expect(ledger.ownerId, 'local');
+    await store.claimLocalPersonalLedgers('u9');
+    final after = await store.ledgerById(ledger.id);
+    expect(after!.ownerId, 'u9');
+    // family ledgers created locally keep their owner (they are re-owned by
+    // whoever creates them online)
+    final fam = await store.createFamilyLedger(
+        name: '家', ownerId: 'u9', ownerName: '我');
+    await store.claimLocalPersonalLedgers('other');
+    expect((await store.ledgerById(fam.id))!.ownerId, 'u9');
+  });
+
   test('remote entry apply respects last-write-wins', () async {
     final e = await store.addEntry(
       ledgerId: ledger.id,

@@ -77,6 +77,9 @@ class AppState extends ChangeNotifier {
       _displayName = signedIn.displayName ?? _displayName;
       await store.setMeta('user_id', _userId);
       await store.setMeta('display_name', _displayName);
+      // Restored session on start-up: make sure locally-created personal data
+      // belongs to this account as well.
+      await store.claimLocalPersonalLedgers(_userId);
     }
 
     await _reloadLedgers();
@@ -104,6 +107,12 @@ class AppState extends ChangeNotifier {
 
   Future<void> _reloadLedgers() async {
     _ledgers = await store.listLedgers();
+    // Keep the active ledger object in sync with the reloaded list: ownership
+    // can change (e.g. claimLocalPersonalLedgers after sign-in, renamed family).
+    final activeId = _activeLedger?.id;
+    if (activeId != null) {
+      _activeLedger = _findLedger(activeId) ?? _activeLedger;
+    }
   }
 
   Future<void> _reloadEntries() async {
