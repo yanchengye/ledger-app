@@ -1,5 +1,7 @@
 # 记账 App · ledger-app
 
+仓库：<https://github.com/yanchengye/ledger-app>
+
 一个「3 秒记一笔」的个人 + 家庭共享记账 App。Flutter（Android / Windows 桌面包）+ 可选 Supabase 同步。
 视觉风格：暖橙 → 青蓝渐变底、毛玻璃大圆角卡片、青色主色 + 红色支出。
 
