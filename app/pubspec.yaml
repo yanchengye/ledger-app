@@ -1,0 +1,28 @@
+name: ledger_app
+description: 家庭记账 App · Flutter + Supabase（本地可用，可选云同步）
+publish_to: none
+version: 0.1.0+1
+
+environment:
+  sdk: '>=3.10.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  provider: ^6.1.5
+  sqflite: ^2.4.2+1
+  path: ^1.9.0
+  path_provider: ^2.1.5
+  intl: ^0.20.2
+  shared_preferences: ^2.5.5
+  supabase: ^2.16.6
+  ledger_core:
+    path: ../packages/ledger_core
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true

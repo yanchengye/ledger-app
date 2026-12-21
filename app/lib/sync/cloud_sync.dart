@@ -1,0 +1,70 @@
+import 'package:ledger_core/ledger_core.dart';
+
+/// A signed-in cloud account.
+class CloudUser {
+  const CloudUser({required this.id, this.email, this.displayName});
+
+  final String id;
+  final String? email;
+  final String? displayName;
+}
+
+class CloudException implements Exception {
+  CloudException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+/// The optional cloud layer. When Supabase is not configured the app runs in
+/// pure local mode and `cloud` is null.
+///
+/// Implementations live in `supabase_cloud_sync.dart`; the UI only depends on
+/// this interface.
+abstract class CloudSync {
+  /// Whether a Supabase URL + anon key are configured at build time.
+  bool get isEnabled;
+
+  CloudUser? get currentUser;
+
+  /// Emits when the server reports a change relevant to the current user
+  /// (Realtime insert/update on entries or members). The app responds by
+  /// pulling incrementally. Never relied on as the only sync trigger.
+  Stream<void> get onRemoteChange;
+
+  Future<CloudUser> signInWithPassword(String email, String password);
+
+  /// Creates an account. If email confirmation is required, the returned user
+  /// may exist without an active session; the UI tells the user to confirm.
+  Future<CloudUser> signUpWithPassword(
+      String email, String password, String displayName);
+
+  Future<void> signOut();
+
+  /// Uploads one entry (insert or update, keyed by id).
+  Future<void> upsertEntry(LedgerEntry entry);
+
+  /// Downloads entries for a ledger whose `updated_at` is greater than
+  /// [sinceUpdatedAt] (0 = everything), newest first.
+  Future<List<LedgerEntry>> pullEntries(String ledgerId, {int sinceUpdatedAt = 0});
+
+  Future<void> upsertLedger(Ledger ledger);
+
+  Future<void> upsertMember(FamilyMember member);
+
+  Future<List<FamilyMember>> pullMembers(String familyId);
+
+  /// Moves a locally-created family to the cloud (ledger + owner membership).
+  Future<void> createFamilyRemote(Ledger ledger, FamilyMember owner);
+
+  /// Returns a fresh 6-char invite code valid for 24 hours.
+  Future<String> createInvite(String familyId);
+
+  /// Redeems an invite code via the `join_family` SQL function. Returns the
+  /// family ledger row (created on the server if missing).
+  Future<Ledger> joinFamily(String code);
+
+  Future<void> removeMember(String familyId, String userId);
+
+  Future<void> leaveFamily(String familyId);
+}
