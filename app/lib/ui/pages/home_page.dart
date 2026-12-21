@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:ledger_core/ledger_core.dart';
 
@@ -60,7 +58,7 @@ class _HomePageState extends State<HomePage> {
             ),
           ),
           if (!hasEntries)
-            _buildEmpty()
+            _buildEmpty(state)
           else
             ...groups.map((g) => _buildDayGroup(g, state)),
         ],
@@ -140,7 +138,7 @@ class _HomePageState extends State<HomePage> {
           ),
           const SizedBox(width: 8),
           RoundIconButton(
-            icon: Icons.person_add_alt_1_outlined,
+            icon: Icons.person_add_alt_1,
             size: 42,
             iconSize: 19,
             tooltip: '家庭账本',
@@ -359,10 +357,7 @@ class _HomePageState extends State<HomePage> {
             TextButton(
               style: TextButton.styleFrom(
                 minimumSize: Size.zero,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 2,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 visualDensity: VisualDensity.compact,
               ),
@@ -519,25 +514,34 @@ class _HomePageState extends State<HomePage> {
   }
 
   // ------------------------------------------------------------ empty state
-  Widget _buildEmpty() {
+  Widget _buildEmpty(AppState state) {
+    final filtered = state.allMonthEntries.isNotEmpty;
     return Padding(
       padding: const EdgeInsets.fromLTRB(18, 8, 18, 0),
       child: GlassCard(
         radius: 24,
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 28),
-        child: const Column(
+        child: Column(
           children: [
             Icon(
-              Icons.receipt_long_outlined,
+              filtered ? Icons.search_off_rounded : Icons.receipt_long_outlined,
               size: 32,
               color: AppColors.ink3,
             ),
-            SizedBox(height: 10),
+            const SizedBox(height: 10),
             Text(
-              '还没有记账，点下方 ＋ 记第一笔',
+              filtered ? '没有符合筛选条件的账单' : '还没有记账，点下方 ＋ 记第一笔',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13.5, color: AppColors.ink2),
+              style: const TextStyle(fontSize: 13.5, color: AppColors.ink2),
             ),
+            if (!filtered && state.ledgers.isEmpty) ...[
+              const SizedBox(height: 6),
+              const Text(
+                '也可以点上方标题创建账本',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: AppColors.ink3),
+              ),
+            ],
           ],
         ),
       ),
@@ -553,14 +557,20 @@ class _HomePageState extends State<HomePage> {
       map.putIfAbsent(key, () => []).add(e);
     }
     final keys = map.keys.toList()..sort((a, b) => b.compareTo(a));
-    return [
-      for (final key in keys)
+    final groups = <_DayGroup>[];
+    for (final key in keys) {
+      final List<LedgerEntry> dayEntries = map[key]!;
+      dayEntries.sort(
+        (LedgerEntry a, LedgerEntry b) => b.occurredAt.compareTo(a.occurredAt),
+      );
+      groups.add(
         _DayGroup(
           day: DateTime.fromMillisecondsSinceEpoch(key),
-          entries: map[key]!
-            ..sort((a, b) => b.occurredAt.compareTo(a.occurredAt)),
+          entries: dayEntries,
         ),
-    ];
+      );
+    }
+    return groups;
   }
 
   Widget _buildDayGroup(_DayGroup group, AppState state) {
@@ -653,11 +663,10 @@ class _HomePageState extends State<HomePage> {
           padding: EdgeInsets.only(
             bottom: MediaQuery.viewInsetsOf(sheetContext).bottom,
           ),
-          child: Container(
-            decoration: const BoxDecoration(
-              color: Color(0xFFFBF6EF),
-              borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-            ),
+          child: Material(
+            color: const Color(0xFFFBF6EF),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+            clipBehavior: Clip.antiAlias,
             child: SafeArea(top: false, child: Builder(builder: builder)),
           ),
         );
@@ -722,6 +731,8 @@ class _HomePageState extends State<HomePage> {
                             selected: ledger.id == state.activeLedger?.id,
                             onTap: () {
                               Navigator.of(sheetContext).pop();
+                              // 切换账本时 AppState 会清空搜索条件，这里同步收起搜索行。
+                              _resetSearchUI();
                               state.setActiveLedger(ledger.id);
                             },
                           ),
@@ -822,10 +833,19 @@ class _HomePageState extends State<HomePage> {
     try {
       await state.createFamily(trimmed);
       if (!mounted) return;
+      _resetSearchUI();
       _showSnack('已创建家庭账本「$trimmed」');
     } catch (e) {
       if (!mounted) return;
       _showSnack(_friendlyError(e));
+    }
+  }
+
+  /// 切换 / 加入账本后 AppState 会清空搜索与分类筛选，这里把本地搜索框也复位。
+  void _resetSearchUI() {
+    _searchController.clear();
+    if (_searchOpen && mounted) {
+      setState(() => _searchOpen = false);
     }
   }
 
@@ -845,6 +865,7 @@ class _HomePageState extends State<HomePage> {
     try {
       await state.joinFamilyWithCode(code.trim());
       if (!mounted) return;
+      _resetSearchUI();
       _showSnack('已加入家庭账本');
     } catch (e) {
       if (!mounted) return;
@@ -882,11 +903,7 @@ class _HomePageState extends State<HomePage> {
             const SizedBox(height: 10),
             Row(
               children: [
-                CategoryIcon(
-                  category: entry.category,
-                  size: 42,
-                  iconSize: 20,
-                ),
+                CategoryIcon(category: entry.category, size: 42, iconSize: 20),
                 const SizedBox(width: 11),
                 Expanded(
                   child: Column(

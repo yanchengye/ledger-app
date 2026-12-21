@@ -371,6 +371,10 @@ class AppState extends ChangeNotifier {
     _displayName = user.displayName ?? (email.split('@').first);
     await store.setMeta('user_id', _userId);
     await store.setMeta('display_name', _displayName);
+    // First sign-in after local use: keep previously created personal entries
+    // editable instead of stranding them under the placeholder 'local' owner.
+    await store.claimLocalPersonalLedgers(_userId);
+    await _reloadLedgers();
     notifyListeners();
     await syncNow();
   }
@@ -382,6 +386,8 @@ class AppState extends ChangeNotifier {
       _displayName = name;
       await store.setMeta('user_id', _userId);
       await store.setMeta('display_name', _displayName);
+      await store.claimLocalPersonalLedgers(_userId);
+      await _reloadLedgers();
       notifyListeners();
       await syncNow();
       return null;
@@ -411,6 +417,17 @@ class AppState extends ChangeNotifier {
     _syncError = null;
     notifyListeners();
     try {
+      // 0. Discover family ledgers the user can see (e.g. after logging in on
+      //    a new device, or after being invited on another device).
+      final remoteLedgers = await c.pullLedgers();
+      for (final rl in remoteLedgers) {
+        if (_findLedger(rl.id) == null) {
+          await store.applyRemoteLedger(rl);
+        }
+      }
+      await _reloadLedgers();
+      _activeLedger ??= _ledgers.isNotEmpty ? _ledgers.first : null;
+
       // 1. push local dirty entries
       final dirty = await store.dirtyEntries();
       for (final e in dirty) {

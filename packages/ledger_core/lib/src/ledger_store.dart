@@ -105,6 +105,19 @@ class LedgerStore {
     return ledger;
   }
 
+  /// When a user signs in for the first time after using the app locally, the
+  /// local personal ledger still belongs to the placeholder id `local`. Claim
+  /// it for the real account so it stays editable. Personal ledgers are never
+  /// uploaded, this only changes the local owner id.
+  Future<void> claimLocalPersonalLedgers(String userId) async {
+    if (userId.isEmpty || userId == 'local') return;
+    await db.update(
+      'ledgers',
+      {'owner_id': userId},
+      where: "kind = 'personal' AND owner_id = 'local'",
+    );
+  }
+
   Future<void> renameLedger(String id, String name) async {
     await db.update('ledgers', {
       'name': name.trim().isEmpty ? '未命名账本' : name.trim(),

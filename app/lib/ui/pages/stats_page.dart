@@ -541,8 +541,9 @@ class _MemberAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final initial =
-        name.isEmpty ? '?' : String.fromCharCode(name.runes.first).toUpperCase();
+    final initial = name.isEmpty
+        ? '?'
+        : String.fromCharCode(name.runes.first).toUpperCase();
     return Container(
       width: 36,
       height: 36,
@@ -580,7 +581,11 @@ class _EmptyHint extends StatelessWidget {
       padding: const EdgeInsets.symmetric(vertical: 22),
       child: Column(
         children: [
-          Icon(Icons.bar_chart_rounded, size: 28, color: AppColors.ink3.withValues(alpha: 0.7)),
+          Icon(
+            Icons.bar_chart_rounded,
+            size: 28,
+            color: AppColors.ink3.withValues(alpha: 0.7),
+          ),
           const SizedBox(height: 8),
           Text(
             text,

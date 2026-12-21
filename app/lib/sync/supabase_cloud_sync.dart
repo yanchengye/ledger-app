@@ -213,6 +213,20 @@ class SupabaseCloudSync implements CloudSync {
 
   // ------------------------------------------------------------- ledgers
   @override
+  Future<List<Ledger>> pullLedgers() async {
+    final uid = _client.auth.currentUser?.id ?? '';
+    final rows = await _client
+        .from('ledgers')
+        .select()
+        .eq('kind', 'family')
+        .isFilter('deleted_at', null)
+        .order('created_at', ascending: true);
+    return (rows as List)
+        .map((r) => _rowToLedger(Map<String, dynamic>.from(r as Map), uid))
+        .toList();
+  }
+
+  @override
   Future<void> upsertLedger(Ledger ledger) async {
     _requireUser();
     await _client.from('ledgers').upsert({

@@ -48,6 +48,10 @@ abstract class CloudSync {
   /// [sinceUpdatedAt] (0 = everything), newest first.
   Future<List<LedgerEntry>> pullEntries(String ledgerId, {int sinceUpdatedAt = 0});
 
+  /// All family ledgers the signed-in user can access. Used after signing in
+  /// on a new device, and to discover families joined on another device.
+  Future<List<Ledger>> pullLedgers();
+
   Future<void> upsertLedger(Ledger ledger);
 
   Future<void> upsertMember(FamilyMember member);

@@ -43,11 +43,11 @@ class _AddEntryPageState extends State<AddEntryPage> {
     _editing = entry != null;
     _type = entry?.type ?? EntryType.expense;
     final cats = categoriesFor(_type);
-    if (entry != null && cats.any((c) => c.key == entry.category)) {
-      _categoryKey = entry.category;
-    } else {
-      _categoryKey = cats.first.key;
-    }
+    final entryCategory = entry?.category;
+    _categoryKey =
+        (entryCategory != null && cats.any((c) => c.key == entryCategory))
+        ? entryCategory
+        : cats.first.key;
     _amountBuffer = entry == null
         ? ''
         : formatCents(entry.amountCents, grouping: false);
@@ -110,6 +110,7 @@ class _AddEntryPageState extends State<AddEntryPage> {
 
   void _onDigit(String digit) {
     if (_saving) return;
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _amountBuffer = appendAmountKey(_amountBuffer, digit);
     });
@@ -117,6 +118,7 @@ class _AddEntryPageState extends State<AddEntryPage> {
 
   void _onBackspace() {
     if (_saving) return;
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _amountBuffer = backspaceAmount(_amountBuffer);
     });
@@ -274,9 +276,11 @@ class _AddEntryPageState extends State<AddEntryPage> {
       }
     }
     if (picked == null) return;
+    final chosenMember = picked;
+    if (!mounted) return;
     setState(() {
-      _payerId = picked!.userId;
-      _payerName = picked.displayName;
+      _payerId = chosenMember.userId;
+      _payerName = chosenMember.displayName;
     });
   }
 
@@ -302,7 +306,7 @@ class _AddEntryPageState extends State<AddEntryPage> {
       _showMessage('没有可用账本');
       return;
     }
-    final note = _noteController.text.trim();
+    final note = _noteController.text;
     setState(() => _saving = true);
     try {
       if (entry != null) {
@@ -356,34 +360,44 @@ class _AddEntryPageState extends State<AddEntryPage> {
       backgroundColor: const Color(0xFFF3E9DF),
       body: AppBackground(
         child: SafeArea(
-          child: Column(
-            children: [
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(18, 10, 18, 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _buildTopBar(ledger?.name ?? '账本'),
-                      const SizedBox(height: 12),
-                      _buildTypeSwitch(),
-                      const SizedBox(height: 10),
-                      _buildAmount(ledgerKind, typeLabel),
-                      const SizedBox(height: 12),
-                      _buildCategoryGrid(),
-                      const SizedBox(height: 10),
-                      _buildNoteCard(),
-                      const SizedBox(height: 8),
-                      _buildMetaCard(state, isFamily),
-                    ],
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // 屏幕很矮（如小屏弹起系统键盘）时先收起自定义键盘，
+              // 让上半区可以滚动，避免 Column 溢出。
+              final showKeypad = constraints.maxHeight >= 400;
+              return Column(
+                children: [
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(18, 10, 18, 8),
+                      keyboardDismissBehavior:
+                          ScrollViewKeyboardDismissBehavior.onDrag,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _buildTopBar(ledger?.name ?? '账本'),
+                          const SizedBox(height: 12),
+                          _buildTypeSwitch(),
+                          const SizedBox(height: 10),
+                          _buildAmount(ledgerKind, typeLabel),
+                          const SizedBox(height: 12),
+                          _buildCategoryGrid(),
+                          const SizedBox(height: 10),
+                          _buildNoteCard(),
+                          const SizedBox(height: 8),
+                          _buildMetaCard(state, isFamily),
+                        ],
+                      ),
+                    ),
                   ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(18, 4, 18, 10),
-                child: _buildKeypad(),
-              ),
-            ],
+                  if (showKeypad)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 4, 18, 10),
+                      child: _buildKeypad(),
+                    ),
+                ],
+              );
+            },
           ),
         ),
       ),
@@ -856,73 +870,118 @@ class _AddEntryPageState extends State<AddEntryPage> {
     const gap = SizedBox(width: 7);
     const rowGap = SizedBox(height: 7);
 
-    Widget digit(String value) => Expanded(
-      child: _padKey(
-        key: ValueKey('amount-key-$value'),
-        onTap: _saving ? null : () => _onDigit(value),
-        child: Text(
-          value,
-          style: const TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.w600,
-            color: Color(0xFF2D2722),
-          ),
-        ),
-      ),
-    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cellWidth = (constraints.maxWidth - 21) / 4;
+        final leftWidth = cellWidth * 3 + 14;
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          children: [
-            digit('1'),
-            gap,
-            digit('2'),
-            gap,
-            digit('3'),
-            gap,
-            Expanded(
-              child: _padKey(
-                key: const ValueKey('amount-backspace'),
-                onTap: _saving ? null : _onBackspace,
-                child: const Icon(
-                  Icons.backspace_outlined,
-                  size: 19,
-                  color: Color(0xFF6E6153),
-                ),
+        Widget digit(String value) => SizedBox(
+          width: cellWidth,
+          child: _padKey(
+            key: ValueKey('amount-key-$value'),
+            onTap: _saving ? null : () => _onDigit(value),
+            child: Text(
+              value,
+              style: const TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w600,
+                color: Color(0xFF2D2722),
               ),
             ),
-          ],
-        ),
-        rowGap,
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          ),
+        );
+
+        return Column(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Expanded(
-              flex: 3,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(children: [digit('4'), gap, digit('5'), gap, digit('6')]),
-                  rowGap,
-                  Row(children: [digit('7'), gap, digit('8'), gap, digit('9')]),
-                  rowGap,
-                  Row(
+            Row(
+              children: [
+                digit('1'),
+                gap,
+                digit('2'),
+                gap,
+                digit('3'),
+                gap,
+                SizedBox(
+                  width: cellWidth,
+                  child: _padKey(
+                    key: const ValueKey('amount-backspace'),
+                    onTap: _saving ? null : _onBackspace,
+                    child: const Icon(
+                      Icons.backspace_outlined,
+                      size: 19,
+                      color: Color(0xFF6E6153),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            rowGap,
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: leftWidth,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Expanded(flex: 2, child: digit('0')),
-                      gap,
-                      digit('.'),
+                      Row(
+                        children: [
+                          digit('4'),
+                          gap,
+                          digit('5'),
+                          gap,
+                          digit('6'),
+                        ],
+                      ),
+                      rowGap,
+                      Row(
+                        children: [
+                          digit('7'),
+                          gap,
+                          digit('8'),
+                          gap,
+                          digit('9'),
+                        ],
+                      ),
+                      rowGap,
+                      Row(
+                        children: [
+                          SizedBox(
+                            width: cellWidth * 2 + 7,
+                            child: _padKey(
+                              key: const ValueKey('amount-key-0'),
+                              onTap: _saving ? null : () => _onDigit('0'),
+                              child: const Align(
+                                alignment: Alignment.centerLeft,
+                                child: Padding(
+                                  padding: EdgeInsets.only(left: 27),
+                                  child: Text(
+                                    '0',
+                                    style: TextStyle(
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w600,
+                                      color: Color(0xFF2D2722),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          gap,
+                          digit('.'),
+                        ],
+                      ),
                     ],
                   ),
-                ],
-              ),
+                ),
+                gap,
+                SizedBox(width: cellWidth, child: _buildSaveKey()),
+              ],
             ),
-            gap,
-            Expanded(flex: 1, child: _buildSaveKey()),
           ],
-        ),
-      ],
+        );
+      },
     );
   }
 

@@ -17,9 +17,9 @@ class _MinePageState extends State<MinePage> {
   bool _syncBusy = false;
 
   Future<void> _openAuth() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const AuthPage()),
-    );
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const AuthPage()));
   }
 
   Future<void> _switchLedger(Ledger ledger) async {
@@ -45,8 +45,10 @@ class _MinePageState extends State<MinePage> {
           ),
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('退出登录',
-                style: TextStyle(color: AppColors.expense)),
+            child: const Text(
+              '退出登录',
+              style: TextStyle(color: AppColors.expense),
+            ),
           ),
         ],
       ),
@@ -105,16 +107,9 @@ class _MinePageState extends State<MinePage> {
           onSignOut: _confirmSignOut,
         ),
         const SectionTitle(title: '账本'),
-        _LedgerCard(
-          state: state,
-          onTapLedger: _switchLedger,
-        ),
+        _LedgerCard(state: state, onTapLedger: _switchLedger),
         const SectionTitle(title: '数据与同步'),
-        _SyncCard(
-          state: state,
-          busy: _syncBusy,
-          onSync: _sync,
-        ),
+        _SyncCard(state: state, busy: _syncBusy, onSync: _sync),
         const SectionTitle(title: '关于'),
         const _AboutCard(),
       ],
@@ -138,9 +133,7 @@ class _ProfileCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final signedIn = state.isCloudSignedIn;
-    final secondary = signedIn
-        ? (state.email ?? '已登录云端账号')
-        : '本地账本';
+    final secondary = signedIn ? (state.email ?? '已登录云端账号') : '本地账本';
 
     return GlassCard(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
@@ -210,7 +203,11 @@ class _ProfileCard extends StatelessWidget {
                     child: const Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Icons.cloud_outlined, size: 15, color: Colors.white),
+                        Icon(
+                          Icons.cloud_outlined,
+                          size: 15,
+                          color: Colors.white,
+                        ),
                         SizedBox(width: 6),
                         Flexible(
                           child: Text(
@@ -304,7 +301,8 @@ class _LedgerCard extends StatelessWidget {
                   _LedgerTile(
                     ledger: ledgers[i],
                     active: ledgers[i].id == state.activeLedger?.id,
-                    memberCount: ledgers[i].id == state.activeLedger?.id &&
+                    memberCount:
+                        ledgers[i].id == state.activeLedger?.id &&
                             ledgers[i].isFamily
                         ? state.members.length
                         : null,
@@ -401,9 +399,17 @@ class _LedgerTile extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               if (active)
-                const Icon(Icons.check_circle, size: 20, color: AppColors.primary)
+                const Icon(
+                  Icons.check_circle,
+                  size: 20,
+                  color: AppColors.primary,
+                )
               else
-                const Icon(Icons.chevron_right, size: 20, color: AppColors.ink3),
+                const Icon(
+                  Icons.chevron_right,
+                  size: 20,
+                  color: AppColors.ink3,
+                ),
             ],
           ),
         ),
@@ -452,7 +458,8 @@ class _SyncCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cloudReady = (state.cloud?.isEnabled ?? false) && state.isCloudSignedIn;
+    final cloudReady =
+        (state.cloud?.isEnabled ?? false) && state.isCloudSignedIn;
     final modeText = cloudReady
         ? '已登录：${state.email ?? '云端账号'}'
         : '本地模式（数据只存在本机）';
@@ -549,8 +556,11 @@ class _SyncCard extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.error_outline,
-                      size: 15, color: AppColors.expense),
+                  const Icon(
+                    Icons.error_outline,
+                    size: 15,
+                    color: AppColors.expense,
+                  ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
@@ -577,7 +587,8 @@ String _formatSyncTime(DateTime? time) {
   final now = DateTime.now();
   final hh = time.hour.toString().padLeft(2, '0');
   final mm = time.minute.toString().padLeft(2, '0');
-  final sameDay = time.year == now.year && time.month == now.month && time.day == now.day;
+  final sameDay =
+      time.year == now.year && time.month == now.month && time.day == now.day;
   if (sameDay) return '$hh:$mm';
   return '${time.month}月${time.day}日 $hh:$mm';
 }
@@ -624,8 +635,11 @@ class _AboutCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.file_download_outlined,
-                  size: 15, color: AppColors.ink3),
+              Icon(
+                Icons.file_download_outlined,
+                size: 15,
+                color: AppColors.ink3,
+              ),
               SizedBox(width: 6),
               Expanded(
                 child: Text(

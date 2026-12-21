@@ -1,0 +1,7 @@
+android/ 目录由 Windows 上的 `flutter create --platforms=android,windows --org com.yancy --project-name ledger_app .` 生成。
+生成后请确认 android/app/src/main/AndroidManifest.xml 中有：
+
+    <uses-permission android:name="android.permission.INTERNET" />
+
+Android 的 debug 构建会自动加 INTERNET；release 构建必须在 main manifest 里显式声明，否则家庭共享同步无法联网。
+tool/windows_setup.ps1 会在生成后自动补这一行。
