@@ -1,8 +1,8 @@
-# 记账 App · ledger-app
+# 爱记账 · ledger-app
 
 仓库：<https://github.com/yanchengye/ledger-app>
 
-一个「3 秒记一笔」的个人 + 家庭共享记账 App。Flutter（Android / Windows 桌面包）+ 可选 Supabase 同步。
+「爱记账」是一个「3 秒记一笔」的个人 + 家庭共享记账 App。Flutter（Android / Windows 桌面包）+ 可选 Supabase 同步。
 视觉风格：暖橙 → 青蓝渐变底、毛玻璃大圆角卡片、青色主色 + 红色支出。
 
 > 当前状态：**MVP 源码已就绪**（本地记账可用；家庭共享接入 Supabase 后可用）。
@@ -49,7 +49,8 @@ flutter build apk --release
 # 发到家人手机上，允许「安装未知来源应用」即可装上（不上架）
 ```
 
-> 需要自定义管理应用名称时改 `android/app/src/main/AndroidManifest.xml` 的 `android:label`，默认是 `ledger_app`，可改成「一起记账」。
+> App 显示名称是「爱记账」：`tool/windows_setup.ps1` 会自动把 `AndroidManifest.xml` 的 `android:label` 和 Windows 窗口标题从 `ledger_app` 改成「爱记账」。
+> 若手动执行 `flutter create`，记得自己改这两处（`android/app/src/main/AndroidManifest.xml` 的 `android:label`、`windows/runner/main.cpp` 里的 `L"ledger_app"`）。
 > 想省事也可以 `flutter build apk --split-per-abi` 打出 arm64 单包，体积更小。
 
 ### 接入家庭共享（Supabase）

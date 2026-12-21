@@ -610,7 +610,7 @@ class _AboutCard extends StatelessWidget {
               Icon(Icons.info_outline, size: 16, color: AppColors.ink2),
               SizedBox(width: 6),
               Text(
-                '版本',
+                '爱记账 · 版本',
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,

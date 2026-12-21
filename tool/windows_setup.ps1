@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   在 Windows 上准备 ledger_app 的 Android / Windows 工程目录。
 
@@ -50,6 +50,26 @@ try {
         }
     } else {
         Write-Host "    [warn] 没找到 $manifest" -ForegroundColor Yellow
+    }
+
+    # App display name: 爱记账 (Android launcher label + Windows window title)
+    $appName = '爱记账'
+    if (Test-Path $manifest) {
+        $text = Get-Content $manifest -Raw
+        if ($text -match 'android:label="ledger_app"') {
+            $text = $text -replace 'android:label="ledger_app"', ('android:label="' + $appName + '"')
+            Set-Content -Path $manifest -Value $text -Encoding UTF8 -NoNewline
+            Write-Host "    已将安卓桌面名称设为：$appName" -ForegroundColor Green
+        }
+    }
+    $winMain = Join-Path $AppDir "windows\runner\main.cpp"
+    if (Test-Path $winMain) {
+        $text = Get-Content $winMain -Raw
+        if ($text -match 'L"ledger_app"') {
+            $text = $text -replace 'L"ledger_app"', ('L"' + $appName + '"')
+            Set-Content -Path $winMain -Value $text -Encoding UTF8 -NoNewline
+            Write-Host "    已将 Windows 窗口标题设为：$appName" -ForegroundColor Green
+        }
     }
 
     # flutter create adds a template widget_test that references a non-existent

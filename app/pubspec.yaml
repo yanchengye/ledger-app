@@ -1,5 +1,5 @@
 name: ledger_app
-description: 家庭记账 App · Flutter + Supabase（本地可用，可选云同步）
+description: 爱记账 · 家庭记账 App · Flutter + Supabase（本地可用，可选云同步）
 publish_to: none
 version: 0.1.0+1
 

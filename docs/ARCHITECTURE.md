@@ -1,5 +1,7 @@
 # 架构概览
 
+> 应用显示名：**爱记账**（Dart 包名保持 `ledger_app`，只是工程标识，不影响桌面显示）。
+
 ```
 ┌──────────────────────── Flutter app (app/lib) ─────────────────────────┐
 │ main.dart: AppShell — AppBackground + IndexedStack + 玻璃底部导航        │

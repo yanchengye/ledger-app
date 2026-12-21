@@ -47,7 +47,7 @@ class LedgerApp extends StatelessWidget {
     return AppScope(
       state: state,
       child: MaterialApp(
-        title: '记账',
+        title: '爱记账',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light(),
         home: const AppShell(),
