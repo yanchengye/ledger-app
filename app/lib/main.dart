@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:ledger_core/ledger_core.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
-import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:sqflite/sqflite.dart' show databaseFactory;
 
 import 'state/app_state.dart';

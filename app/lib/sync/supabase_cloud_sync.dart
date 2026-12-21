@@ -15,12 +15,9 @@ import 'cloud_sync.dart';
 /// Auth session persistence: the session JSON is stored in SharedPreferences
 /// and recovered on start-up with `auth.recoverSession`.
 class SupabaseCloudSync implements CloudSync {
-  SupabaseCloudSync(this._client, {String? Function()? accessToken}) {
-    _lastUsedAt = DateTime.now();
-  }
+  SupabaseCloudSync(this._client);
 
   final SupabaseClient _client;
-  DateTime? _lastUsedAt;
 
   static const _sessionKey = 'supabase_session_v1';
 
@@ -193,7 +190,6 @@ class SupabaseCloudSync implements CloudSync {
   Future<void> upsertEntry(LedgerEntry entry) async {
     _requireUser();
     await _client.from('entries').upsert(_entryToRow(entry));
-    _lastUsedAt = DateTime.now();
   }
 
   @override
@@ -374,8 +370,7 @@ class SupabaseCloudSync implements CloudSync {
   Future<void> heartbeat() async {
     try {
       await _client.from('ledgers').select('id').limit(1);
-      _lastUsedAt = DateTime.now();
-    } catch (_) {
+      } catch (_) {
       // best effort only
     }
   }

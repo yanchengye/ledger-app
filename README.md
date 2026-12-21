@@ -89,7 +89,7 @@ flutter build apk --release --dart-define=SUPABASE_URL=... --dart-define=SUPABAS
 ```bash
 cd packages/ledger_core
 dart pub get
-dart test        # 17 个测试：金额、键盘、统计、权限、邀请码
+dart test        # 25 个测试：金额、键盘、统计、权限、邀请码、SQLite 仓库、同步冲突
 ```
 
 > 本地 `pubspec.yaml` 里的 `hooks.user_defines.sqlite3.source: system` 让测试用系统 SQLite，避免第一次下载二进制失败。Windows 上也适用（系统自带 winsqlite3）。
