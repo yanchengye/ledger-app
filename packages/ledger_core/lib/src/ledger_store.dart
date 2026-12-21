@@ -81,7 +81,10 @@ class LedgerStore {
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     final ledgerId = newId();
-    final familyId = newId();
+    // The family id is the family ledger row id on the server: this keeps
+    // `family_members.family_id` a foreign key to `ledgers.id` and makes the
+    // RLS helper functions straightforward.
+    final familyId = ledgerId;
     final ledger = Ledger(
       id: ledgerId,
       kind: 'family',

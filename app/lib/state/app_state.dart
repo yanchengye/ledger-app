@@ -36,6 +36,11 @@ class AppState extends ChangeNotifier {
   List<LedgerEntry> get entries => _entries;
 
   List<LedgerEntry> _allMonthEntries = const [];
+
+  /// All entries of the active ledger for the selected month, before category
+  /// filter and search. Stats should use this list.
+  List<LedgerEntry> get allMonthEntries => _allMonthEntries;
+
   PeriodSummary _summary = PeriodSummary.zero;
   PeriodSummary get summary => _summary;
 
