@@ -97,7 +97,9 @@ const wchar_t* WindowClassRegistrar::GetWindowClass() {
     window_class.hInstance = GetModuleHandle(nullptr);
     window_class.hIcon =
         LoadIcon(window_class.hInstance, MAKEINTRESOURCE(IDI_APP_ICON));
-    window_class.hbrBackground = 0;
+    // Warm cream brush matching the Flutter splash page, so the window never
+    // flashes an unpainted black background while Flutter is starting.
+    window_class.hbrBackground = CreateSolidBrush(RGB(0xFB, 0xF3, 0xEA));
     window_class.lpszMenuName = nullptr;
     window_class.lpfnWndProc = Win32Window::WndProc;
     RegisterClass(&window_class);

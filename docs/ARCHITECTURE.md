@@ -5,6 +5,9 @@
 ```
 ┌──────────────────────── Flutter app (app/lib) ─────────────────────────┐
 │ main.dart: AppShell — AppBackground + IndexedStack + 玻璃底部导航        │
+│   ├ 启动：runApp(SplashHost) → LedgerSplash 品牌页（最小 900ms）        │
+│   │   → startup.dart initializeApp()（通知/SQLite/会话/首次读取）        │
+│   │   → 淡入 LedgerApp(AppShell)；失败时启动页显示原因                  │
 │   ├ HomePage      首页（账本/月份切换、总览、按天列表）                    │
 │   ├ StatsPage     统计（分类排行、成员支出）                              │
 │   ├ FamilyPage    家庭共享（邀请码、成员、加入/创建）                      │
@@ -48,6 +51,7 @@
 | 邀请码 | 6 位 [A-HJ-NP-Z2-9]；`create_invite` 函数生成（只有 owner 可调），`join_family` 函数兑换（有效期/一次性检查，`for update` 防并发） |
 | 认证 | 邮箱 + 密码（不花钱）；Supabase session JSON 存 SharedPreferences，启动时 `recoverSession` |
 | 状态管理 | 没有用 provider：`InheritedNotifier` 自写 `AppScope`，零额外依赖 |
+| 启动页 | 原生启动窗口（Android `launch_background.xml` + v31 `windowSplashScreen*`、Windows `win32_window.cpp` 暖色画刷）先显示奶油色 + 图标；Flutter 第一帧先画 `LedgerSplash`（`assets/brand/app_logo.png`），再异步加载数据并淡入主界面，不再黑屏 |
 
 ## 表（本地 SQLite / 云端 Postgres 一一对应）
 
