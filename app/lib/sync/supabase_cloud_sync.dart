@@ -7,6 +7,7 @@ import 'package:supabase/supabase.dart';
 import 'package:ledger_core/ledger_core.dart';
 
 import 'cloud_sync.dart';
+import 'supabase_config.dart';
 
 /// Supabase-backed implementation of [CloudSync] using the pure-Dart
 /// `supabase` client (no Flutter plugin, so it also works on Windows desktop
@@ -376,11 +377,18 @@ class SupabaseCloudSync implements CloudSync {
   }
 }
 
-/// Build-time configuration. Edit `supabase_config.local.dart` (git-ignored)
-/// or pass `--dart-define=SUPABASE_URL=... --dart-define=SUPABASE_ANON_KEY=...`.
+/// Build-time configuration: `--dart-define=SUPABASE_URL=...` and
+/// `--dart-define=SUPABASE_ANON_KEY=...` override the defaults in
+/// `supabase_config.dart`. Only the publishable (anon) key belongs here.
 class SupabaseConfig {
   SupabaseConfig._();
 
-  static const String url = String.fromEnvironment('SUPABASE_URL');
-  static const String anonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
+  static const String _defineUrl = String.fromEnvironment('SUPABASE_URL');
+  static const String _defineKey = String.fromEnvironment('SUPABASE_ANON_KEY');
+
+  /// Dart-define overrides take priority; otherwise use the project defaults.
+  static const String url =
+      _defineUrl != '' ? _defineUrl : SupabaseDefaultConfig.url;
+  static const String anonKey =
+      _defineKey != '' ? _defineKey : SupabaseDefaultConfig.anonKey;
 }

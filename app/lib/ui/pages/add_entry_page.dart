@@ -3,7 +3,7 @@ import 'package:ledger_core/ledger_core.dart';
 
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
-import '../../widgets/category_icon.dart';
+import '../widgets/category_icon.dart';
 
 /// 记一笔 / 编辑记录。
 ///

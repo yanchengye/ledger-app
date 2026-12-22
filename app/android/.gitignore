@@ -1,0 +1,15 @@
+# Gradle and local paths
+/.gradle
+/captures/
+/local.properties
+.cxx/
+
+# Never commit signing material.
+key.properties
+**/*.keystore
+**/*.jks
+
+# Generated plugin registration; the Gradle wrapper (gradlew, gradlew.bat and
+# gradle/wrapper/gradle-wrapper.jar) IS committed so the project builds without
+# running `flutter create` first.
+GeneratedPluginRegistrant.java

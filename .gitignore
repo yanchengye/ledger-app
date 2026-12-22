@@ -11,7 +11,8 @@
 build/
 .flutter-plugins
 .flutter-plugins-dependencies
-**/*.lock
+*.lock
+!pubspec.lock
 !packages/*/pubspec.lock
 
 # Android
@@ -34,3 +35,6 @@ app/ios/Pods/
 app/ios/.symlinks/
 app/ios/Flutter/ephemeral/
 app/android/.kotlin/
+
+# Local secret overrides (public client defaults live in supabase_config.dart).
+app/lib/sync/supabase_config.local.dart

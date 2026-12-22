@@ -298,8 +298,24 @@ end;
 $$;
 
 -- Allow signed-in users to call the RPCs.
+revoke all on function public.create_invite(uuid) from public, anon;
+revoke all on function public.join_family(text) from public, anon;
 grant execute on function public.create_invite(uuid) to authenticated;
 grant execute on function public.join_family(text) to authenticated;
+
+-- Table privileges: Supabase projects created with the newer defaults do not
+-- automatically expose tables in public to the API roles. RLS still decides
+-- which rows each signed-in user may read or write. Invites remain reachable
+-- only through the two SECURITY DEFINER functions above.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on table public.ledgers to authenticated;
+grant select, insert, update, delete on table public.family_members to authenticated;
+grant select, insert, update, delete on table public.entries to authenticated;
+revoke all on table public.invites from public, anon, authenticated;
+-- Server-side tools (SQL/dashboard/admin API) use service_role; it bypasses
+-- RLS but still needs table privileges in projects with the newer defaults.
+grant all on table public.ledgers, public.family_members, public.entries, public.invites
+  to service_role;
 
 -- Realtime: publish changes on entries and family_members.
 do $$
@@ -309,5 +325,25 @@ begin
   end if;
 end $$;
 
-alter publication supabase_realtime add table public.entries;
-alter publication supabase_realtime add table public.family_members;
+-- Adding a table that is already published raises 42710, and this script
+-- needs to be safe to re-run (for example after an error or a schema update).
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'entries'
+  ) then
+    alter publication supabase_realtime add table public.entries;
+  end if;
+
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'family_members'
+  ) then
+    alter publication supabase_realtime add table public.family_members;
+  end if;
+end $$;

@@ -1,11 +1,13 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:ledger_core/ledger_core.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
-import 'package:sqflite/sqflite.dart' show databaseFactory;
+import 'package:sqflite/sqflite.dart' show databaseFactory, getDatabasesPath;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart'
+    show databaseFactoryFfi, sqfliteFfiInit;
 
 import 'state/app_state.dart';
 import 'sync/cloud_sync.dart';
@@ -19,6 +21,12 @@ import 'ui/pages/stats_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // sqflite's bundled plugin only covers Android/iOS/macOS. On Windows/Linux
+  // use its FFI implementation (bundled sqlite3 library via native assets).
+  if (Platform.isWindows || Platform.isLinux) {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+  }
   final dbPath = p.join(await getDatabasesPath(), 'ledger.db');
   final store = await LedgerStore.open(databaseFactory, dbPath);
 
@@ -120,8 +128,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final app = AppScope.of(context);
-
     final pages = [
       const HomePage(),
       const StatsPage(),
