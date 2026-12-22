@@ -75,6 +75,13 @@ class AppState extends ChangeNotifier {
   int _yearExpenseCents = 0;
   int get yearExpenseCents => _yearExpenseCents;
 
+  // ------------------------------------------------------------- assets
+  // Personal, user-entered assets and liabilities. Stored only on this
+  // device; independent of ledgers and never uploaded to the cloud.
+  List<AssetAccount> _assets = const [];
+  List<AssetAccount> get assets => _assets;
+  AssetSummary get assetSummary => summarizeAssets(_assets);
+
   // --------------------------------------------------------- home view data
   HomeViewMode _homeViewMode = HomeViewMode.month;
   HomeViewMode get homeViewMode => _homeViewMode;
@@ -129,6 +136,7 @@ class AppState extends ChangeNotifier {
     await _reloadEntries();
     await _reloadMembers();
     await _reloadBudgets();
+    await _reloadAssets();
 
     _remoteSub?.cancel();
     _remoteSub = cloud?.onRemoteChange.listen((_) => _scheduleSync());
@@ -175,6 +183,10 @@ class AppState extends ChangeNotifier {
     if (!identical(_activeLedger, ledger)) return;
     _monthBudgetCents = month;
     _yearBudgetCents = year;
+  }
+
+  Future<void> _reloadAssets() async {
+    _assets = await store.listAssetAccounts();
   }
 
   Future<void> _reloadLedgers() async {
@@ -582,6 +594,48 @@ class AppState extends ChangeNotifier {
     await _reloadMembers();
     notifyListeners();
     _scheduleSync();
+  }
+
+  // ------------------------------------------------------------- assets API
+  Future<AssetAccount> addAssetAccount({
+    required String name,
+    required AssetKind kind,
+    required String category,
+    required int balanceCents,
+  }) async {
+    final account = await store.addAssetAccount(
+      name: name,
+      kind: kind,
+      category: category,
+      balanceCents: balanceCents,
+    );
+    await _reloadAssets();
+    notifyListeners();
+    return account;
+  }
+
+  Future<void> updateAssetAccount({
+    required String id,
+    required String name,
+    required AssetKind kind,
+    required String category,
+    required int balanceCents,
+  }) async {
+    await store.updateAssetAccount(
+      id: id,
+      name: name,
+      kind: kind,
+      category: category,
+      balanceCents: balanceCents,
+    );
+    await _reloadAssets();
+    notifyListeners();
+  }
+
+  Future<void> deleteAssetAccount(String id) async {
+    await store.deleteAssetAccount(id);
+    await _reloadAssets();
+    notifyListeners();
   }
 
   Future<String> createInvite() async {

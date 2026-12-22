@@ -1,4 +1,5 @@
 export 'src/categories.dart';
+export 'src/assets.dart';
 export 'src/ids.dart';
 export 'src/ledger_store.dart';
 export 'src/models.dart';

@@ -1,5 +1,6 @@
 import 'package:sqflite_common/sqlite_api.dart';
 
+import 'assets.dart';
 import 'ids.dart';
 import 'models.dart';
 import 'schema.dart';
@@ -23,6 +24,7 @@ class LedgerStore {
         onCreate: (db, version) => createSchema(db),
         onUpgrade: (db, oldVersion, newVersion) async {
           if (oldVersion < 2) await createBudgetsTable(db);
+          if (oldVersion < 3) await createAssetAccountsTable(db);
         },
       ),
     );
@@ -421,7 +423,91 @@ class LedgerStore {
     final rows = await db.rawQuery('SELECT COUNT(*) AS c FROM $table');
     return (rows.first['c'] as num).toInt();
   }
+
+  // ----------------------------------------------------------- asset accounts
+  // Local-only, user-entered assets and liabilities. Sorted so the most
+  // recently updated account appears first inside each kind.
+  Future<List<AssetAccount>> listAssetAccounts() async {
+    final rows = await db.query(
+      'asset_accounts',
+      orderBy: "CASE kind WHEN 'asset' THEN 0 ELSE 1 END, updated_at DESC, created_at DESC",
+    );
+    return rows.map(AssetAccount.fromMap).toList();
+  }
+
+  Future<AssetAccount?> assetAccountById(String id) async {
+    final rows = await db.query('asset_accounts',
+        where: 'id = ?', whereArgs: [id], limit: 1);
+    if (rows.isEmpty) return null;
+    return AssetAccount.fromMap(rows.first);
+  }
+
+  Future<AssetAccount> addAssetAccount({
+    required String name,
+    required AssetKind kind,
+    required String category,
+    required int balanceCents,
+    int? nowMs,
+  }) async {
+    _checkAssetInput(name: name, balanceCents: balanceCents);
+    final now = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+    final account = AssetAccount(
+      id: newId(),
+      name: name.trim(),
+      kind: kind,
+      category: category,
+      balanceCents: balanceCents,
+      createdAt: now,
+      updatedAt: now,
+    );
+    await db.insert('asset_accounts', account.toMap());
+    return account;
+  }
+
+  Future<AssetAccount> updateAssetAccount({
+    required String id,
+    required String name,
+    required AssetKind kind,
+    required String category,
+    required int balanceCents,
+    int? nowMs,
+  }) async {
+    _checkAssetInput(name: name, balanceCents: balanceCents);
+    final existing = await assetAccountById(id);
+    if (existing == null) {
+      throw StateError('资产不存在或已被删除');
+    }
+    final updated = AssetAccount(
+      id: id,
+      name: name.trim(),
+      kind: kind,
+      category: category,
+      balanceCents: balanceCents,
+      createdAt: existing.createdAt,
+      updatedAt: nowMs ?? DateTime.now().millisecondsSinceEpoch,
+    );
+    await db.update('asset_accounts', updated.toMap(),
+        where: 'id = ?', whereArgs: [id]);
+    return updated;
+  }
+
+  Future<void> deleteAssetAccount(String id) async {
+    await db.delete('asset_accounts', where: 'id = ?', whereArgs: [id]);
+  }
+
+  void _checkAssetInput({required String name, required int balanceCents}) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) throw ArgumentError('请输入名称');
+    if (trimmed.length > 20) throw ArgumentError('名称最多 20 个字');
+    if (balanceCents < 0) {
+      throw ArgumentError.value(balanceCents, 'balanceCents', 'must be >= 0');
+    }
+    if (balanceCents > kMaxAssetBalanceCents) {
+      throw ArgumentError('金额超出可记录范围');
+    }
+  }
 }
+
 
 /// Period arithmetic for month summaries.
 class MonthRange {

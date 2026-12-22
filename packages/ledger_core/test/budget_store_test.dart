@@ -93,6 +93,32 @@ void main() {
     expect(members.single.displayName, '新昵称');
   });
 
+  test('pet is an expense category with label, icon and unique key', () async {
+    final pet = categoryByKey('pet');
+    expect(pet.label, '宠物');
+    expect(categoryLabel('pet'), '宠物');
+    expect(categoriesFor(EntryType.expense).map((c) => c.key), contains('pet'));
+    final keys = [...kExpenseCategories, ...kIncomeCategories].map((c) => c.key).toList();
+    expect(keys.toSet().length, keys.length);
+    expect(categoriesFor(EntryType.expense).length, 11);
+
+    // A pet entry is stored, summarised and grouped like any other category.
+    await store.addEntry(
+      ledgerId: ledger.id,
+      createdBy: 'local',
+      payerId: 'local',
+      payerName: '我',
+      type: EntryType.expense,
+      amountCents: 6800,
+      category: 'pet',
+      note: '猫粮',
+      occurredAt: 1000,
+    );
+    final rows = await store.entriesForLedger(ledger.id);
+    expect(rows.single.category, 'pet');
+    expect(expenseByCategory(rows).single.category, 'pet');
+  });
+
   test('existing v1 database gains budgets table on upgrade', () async {
     final path = '${tmp.path}${Platform.pathSeparator}v1.db';
     final old = await databaseFactoryFfi.openDatabase(path,

@@ -5,7 +5,8 @@ import 'package:sqflite_common/sqlite_api.dart';
 /// they can be synced to family members.
 ///
 /// v2 adds local `budgets`: monthly / yearly spending targets per ledger.
-const int kSchemaVersion = 2;
+/// v3 adds local `asset_accounts`: personal assets / liabilities (device-only).
+const int kSchemaVersion = 3;
 
 Future<void> createSchema(DatabaseExecutor db) async {
   await db.execute('''
@@ -66,6 +67,7 @@ Future<void> createSchema(DatabaseExecutor db) async {
     )
   ''');
   await createBudgetsTable(db);
+  await createAssetAccountsTable(db);
 }
 
 /// Idempotent so it can be used both by a fresh install and by the v1 -> v2
@@ -79,6 +81,22 @@ Future<void> createBudgetsTable(DatabaseExecutor db) async {
       amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
       updated_at INTEGER NOT NULL,
       PRIMARY KEY (ledger_id, period, period_key)
+    )
+  ''');
+}
+
+/// Idempotent so it can be used both by a fresh install and by the v2 -> v3
+/// upgrade of an existing local database.
+Future<void> createAssetAccountsTable(DatabaseExecutor db) async {
+  await db.execute('''
+    CREATE TABLE IF NOT EXISTS asset_accounts (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('asset', 'liability')),
+      category TEXT NOT NULL,
+      balance_cents INTEGER NOT NULL CHECK (balance_cents >= 0),
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
     )
   ''');
 }

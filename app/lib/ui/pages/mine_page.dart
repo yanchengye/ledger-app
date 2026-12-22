@@ -3,8 +3,10 @@ import 'package:ledger_core/ledger_core.dart';
 
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
+import '../widgets/asset_icon.dart';
 import '../widgets/ledger_actions.dart';
 import 'auth_page.dart';
+import 'asset_page.dart';
 
 /// Bottom-tab page: profile, ledger switcher, sync status and about info.
 class MinePage extends StatefulWidget {
@@ -21,6 +23,12 @@ class _MinePageState extends State<MinePage> {
     await Navigator.of(
       context,
     ).push(MaterialPageRoute<void>(builder: (_) => const AuthPage()));
+  }
+
+  Future<void> _openAssets() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const AssetPage()),
+    );
   }
 
   Future<void> _switchLedger(Ledger ledger) async {
@@ -137,6 +145,8 @@ class _MinePageState extends State<MinePage> {
         ),
         const SectionTitle(title: '账本'),
         _LedgerCard(state: state, onTapLedger: _switchLedger, onDelete: _deleteLedger),
+        const SectionTitle(title: '资产'),
+        _AssetCard(state: state, onTap: _openAssets),
         const SectionTitle(title: '数据与同步'),
         _SyncCard(state: state, busy: _syncBusy, onSync: _sync),
         const SectionTitle(title: '关于'),
@@ -147,6 +157,100 @@ class _MinePageState extends State<MinePage> {
 }
 
 // --------------------------------------------------------------- profile
+
+/// 「资产管理」入口卡片：概览净资产、总资产、总负债，点击进入完整资产页。
+class _AssetCard extends StatelessWidget {
+  const _AssetCard({required this.state, required this.onTap});
+
+  final AppState state;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final summary = state.assetSummary;
+    final hasData = state.assets.isNotEmpty;
+    return GlassCard(
+      key: const ValueKey('asset-entry-card'),
+      radius: 22,
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      onTap: onTap,
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: AppColors.primary.withValues(alpha: 0.12),
+            ),
+            child: const Icon(
+              Icons.savings_outlined,
+              size: 22,
+              color: AppColors.primaryDeep,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '资产管理',
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                if (!hasData)
+                  const Text(
+                    '记录现金、房产、股票、黄金、基金、负债等',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11.5, color: AppColors.ink3),
+                  )
+                else
+                  Text(
+                    '${summary.assetCount} 项资产 · ${summary.liabilityCount} 项负债 · 仅本机',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 11.5, color: AppColors.ink3),
+                  ),
+              ],
+            ),
+          ),
+          if (hasData) ...[
+            const SizedBox(width: 8),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                const Text(
+                  '净资产',
+                  style: TextStyle(fontSize: 10.5, color: AppColors.ink3),
+                ),
+                const SizedBox(height: 1),
+                Text(
+                  formatAssetMoney(summary.netWorthCents),
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: summary.netWorthCents < 0
+                        ? AppColors.expense
+                        : AppColors.ink,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(width: 2),
+          const Icon(Icons.chevron_right, size: 20, color: AppColors.ink3),
+        ],
+      ),
+    );
+  }
+}
 
 class _ProfileCard extends StatelessWidget {
   const _ProfileCard({

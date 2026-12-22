@@ -271,4 +271,68 @@ void main() {
     await expectLater(state.updateDisplayName('a' * 21), throwsStateError);
     expect(state.displayName, '小明');
   });
+
+  test('asset accounts are local, categorized and summarised into net worth',
+      () async {
+    await openState();
+    expect(state.assets, isEmpty);
+    expect(state.assetSummary.netWorthCents, 0);
+
+    final cash = await state.addAssetAccount(
+      name: '钱包现金',
+      kind: AssetKind.asset,
+      category: 'cash',
+      balanceCents: 150000,
+    );
+    final fund = await state.addAssetAccount(
+      name: '沪深300',
+      kind: AssetKind.asset,
+      category: 'fund',
+      balanceCents: 8000000,
+    );
+    final card = await state.addAssetAccount(
+      name: '招行信用卡',
+      kind: AssetKind.liability,
+      category: 'credit_card',
+      balanceCents: 325000,
+    );
+
+    // Assets come first, liabilities last; totals add up.
+    expect(state.assets.map((a) => a.name), ['沪深300', '钱包现金', '招行信用卡']);
+    final s = state.assetSummary;
+    expect(s.totalAssetsCents, 8150000);
+    expect(s.totalLiabilitiesCents, 325000);
+    expect(s.netWorthCents, 7825000);
+    expect(s.assetCount, 2);
+    expect(s.liabilityCount, 1);
+
+    // Editing the value is reflected immediately.
+    await state.updateAssetAccount(
+      id: cash.id,
+      name: '钱包现金',
+      kind: AssetKind.asset,
+      category: 'cash',
+      balanceCents: 180000,
+    );
+    expect(state.assetSummary.netWorthCents, 8150000 - 150000 + 180000 - 325000);
+
+    // Asset data does not create entries or touch ledgers/budgets.
+    expect(state.entries, isEmpty);
+    expect(state.summary.expenseCents, 0);
+    expect(state.ledgers, hasLength(1));
+    // Nor does it need a cloud account.
+    expect(state.isCloudSignedIn, isFalse);
+
+    await state.deleteAssetAccount(fund.id);
+    expect(state.assets.map((a) => a.id), isNot(contains(fund.id)));
+    expect(state.assetSummary.assetCount, 1);
+
+    // Data is persisted and reloaded on a fresh AppState.
+    final reopened = AppState(store: state.store);
+    await reopened.init();
+    expect(reopened.assets, hasLength(2));
+    expect(reopened.assetSummary.totalAssetsCents, 180000);
+    expect(card.category, 'credit_card');
+    reopened.dispose();
+  });
 }

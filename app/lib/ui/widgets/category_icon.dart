@@ -28,6 +28,9 @@ class CategoryVisual {
         return const CategoryVisual(Icons.menu_book_outlined, AppColors.blueTint, AppColors.blueInk);
       case 'entertain':
         return const CategoryVisual(Icons.movie_outlined, AppColors.purpleTint, AppColors.purpleInk);
+      case 'pet':
+        // 宠物：温暖的橙色系，和分类网格里其他青蓝/紫/粉区分开
+        return const CategoryVisual(Icons.pets_outlined, Color(0xFFFFE9D2), Color(0xFFD97B36));
       case 'social':
         return const CategoryVisual(Icons.card_giftcard_outlined, AppColors.pinkTint, AppColors.pinkInk);
       case 'salary':

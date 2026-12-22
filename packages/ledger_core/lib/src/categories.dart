@@ -24,6 +24,7 @@ const List<Category> kExpenseCategories = [
   Category('medical', '医疗', 'heart', 'pink'),
   Category('education', '教育', 'bag', 'blue'),
   Category('entertain', '娱乐', 'cup', 'purple'),
+  Category('pet', '宠物', 'pet', 'orange'),
   Category('social', '人情', 'heart', 'pink'),
   Category('other', '其他', 'ellipsis', 'grey'),
 ];

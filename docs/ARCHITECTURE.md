@@ -1,4 +1,4 @@
-﻿# 架构概览
+# 架构概览
 
 > 应用显示名：**爱记账**（Dart 包名保持 `ledger_app`，只是工程标识，不影响桌面显示）。
 
@@ -51,7 +51,7 @@
 
 ## 表（本地 SQLite / 云端 Postgres 一一对应）
 
-SQLite（`schema.dart`）：`ledgers`、`entries`、`family_members`、`invite_codes`（本地缓存）、`app_meta`。
+SQLite（`schema.dart`）：`ledgers`、`entries`、`family_members`、`invite_codes`（本地缓存）、`app_meta`。 另有 `budgets`（月度/年度预算，schema v2）和 `asset_accounts`（个人资产/负债，schema v3）；后两者只存本机，不上云。
 Postgres（`supabase/schema.sql`）：`ledgers`、`entries`、`family_members`、`invites`。字段名相同，方便对照调试。
 
 ## 页面约定（给后续改动的人）
