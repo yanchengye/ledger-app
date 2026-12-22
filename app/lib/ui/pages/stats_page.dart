@@ -4,6 +4,7 @@ import 'package:ledger_core/ledger_core.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../widgets/category_icon.dart';
+import 'entries_page.dart';
 
 /// Bottom-tab page: monthly summary, category ranking and (for family ledgers)
 /// spending per member.
@@ -37,6 +38,8 @@ class _StatsPageState extends State<StatsPage> {
           balanceCents: summary.balanceCents,
           entryCount: categories.fold<int>(0, (sum, t) => sum + t.count),
         ),
+        const SizedBox(height: 12),
+        _EntriesShortcut(entryCount: entries.length),
         const SectionTitle(title: '支出分类排行'),
         _CategoryCard(totals: categories, totalExpense: summary.expenseCents),
         if (state.isFamilyLedger) ...[
@@ -283,6 +286,65 @@ class _SummaryDivider extends StatelessWidget {
       height: 34,
       margin: const EdgeInsets.symmetric(horizontal: 4),
       color: const Color(0x1A463728),
+    );
+  }
+}
+
+/// 统计页的账单明细入口：统计只展示本月数据，因此进入明细时固定在「本月」。
+class _EntriesShortcut extends StatelessWidget {
+  const _EntriesShortcut({required this.entryCount});
+
+  final int entryCount;
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassCard(
+      key: const ValueKey('stats-entries-shortcut'),
+      radius: 20,
+      padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => const EntriesPage(initialScope: EntryScope.month),
+        ),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.receipt_long_outlined,
+            size: 20,
+            color: AppColors.primaryDeep,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '查看账单明细',
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '本月共 $entryCount 笔 · 按天查看每一笔收支',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11.5, color: AppColors.ink3),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 6),
+          const Icon(
+            Icons.chevron_right_rounded,
+            size: 20,
+            color: AppColors.ink3,
+          ),
+        ],
+      ),
     );
   }
 }

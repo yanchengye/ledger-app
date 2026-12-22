@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:ledger_core/ledger_core.dart';
 
+import '../services/family_change_detector.dart';
+import '../services/family_notifications.dart';
 import '../sync/cloud_sync.dart';
 
 /// How the home page aggregates and lists entries: by the selected month or
@@ -107,6 +109,28 @@ class AppState extends ChangeNotifier {
   StreamSubscription<void>? _remoteSub;
   Timer? _syncDebounce;
 
+  // ------------------------------------------------- family notifications
+  /// Meta key persisting the 「家庭成员通知」 switch ('1' = on, '0' = off).
+  static const String familyNotificationsMetaKey =
+      'family_notifications_enabled';
+
+  bool _familyNotificationsEnabled = false;
+
+  /// Whether local notifications for other family members' updates are on.
+  /// Off by default; the flag is persisted in app_meta and loaded in [init].
+  bool get familyNotificationsEnabled => _familyNotificationsEnabled;
+
+  /// Family ledgers whose current local state has already been recorded as the
+  /// notification baseline. The first sync of a ledger only records a
+  /// baseline (no notification), so history imported on a new device or right
+  /// after joining a family never produces a burst of notifications.
+  final Set<String> _notifBaselineLedgers = <String>{};
+
+  /// Family ledgers just joined through an invite code: the next sync that
+  /// sees them only records a baseline, even if local rows remain from an
+  /// earlier membership.
+  final Set<String> _notifJustJoinedLedgers = <String>{};
+
   bool get isFamilyLedger => _activeLedger?.isFamily ?? false;
 
   Permissions get permissions => Permissions(userId: _userId, members: _members);
@@ -115,6 +139,8 @@ class AppState extends ChangeNotifier {
   Future<void> init() async {
     _userId = await store.getMeta('user_id') ?? 'local';
     _displayName = await store.getMeta('display_name') ?? '我';
+    _familyNotificationsEnabled =
+        (await store.getMeta(familyNotificationsMetaKey)) == '1';
 
     final signedIn = cloud?.currentUser;
     if (signedIn != null) {
@@ -666,6 +692,10 @@ class AppState extends ChangeNotifier {
     await _reloadLedgers();
     await _reloadMembers();
     await setActiveLedger(ledger.id);
+    // The first sync after joining only records a baseline, so the family's
+    // existing entries and members do not trigger notifications.
+    _notifJustJoinedLedgers.add(ledger.id);
+    _notifBaselineLedgers.remove(ledger.id);
     await syncNow();
   }
 
@@ -729,6 +759,98 @@ class AppState extends ChangeNotifier {
     });
   }
 
+  // ------------------------------------------------- family notifications
+  /// Enables or disables 「家庭成员通知」 and persists the choice.
+  ///
+  /// Enabling initializes the local-notification plugin and asks Android for
+  /// the POST_NOTIFICATIONS runtime permission (Android 13+). If permission
+  /// is denied the switch stays off and a [StateError] is thrown for the UI.
+  /// Disabling simply persists the flag. Notification problems never touch
+  /// the cloud sync data flow.
+  Future<void> setFamilyNotificationsEnabled(bool enabled) async {
+    if (!enabled) {
+      await store.setMeta(familyNotificationsMetaKey, '0');
+      _familyNotificationsEnabled = false;
+      notifyListeners();
+      return;
+    }
+    if (!FamilyNotifications.isSupported) {
+      throw StateError('当前设备暂不支持本地通知');
+    }
+    final initialized = await FamilyNotifications.initialize();
+    if (!initialized) {
+      throw StateError('通知服务初始化失败，请稍后重试');
+    }
+    final granted = await FamilyNotifications.requestPermission();
+    if (granted == false) {
+      // Denied: keep the persisted flag and the switch off.
+      await store.setMeta(familyNotificationsMetaKey, '0');
+      _familyNotificationsEnabled = false;
+      notifyListeners();
+      throw StateError('没有通知权限，请在系统设置中允许通知');
+    }
+    await store.setMeta(familyNotificationsMetaKey, '1');
+    _familyNotificationsEnabled = true;
+    notifyListeners();
+  }
+
+  /// Detects other members' updates for the family ledgers just pulled and
+  /// shows at most one aggregated local notification per successful sync.
+  /// `before` holds the snapshots taken before pulling; `pulled` are the
+  /// family ledger ids that took part in this sync round.
+  Future<void> _notifyFamilyUpdates(
+    Map<String, FamilySnapshot> before,
+    List<String> pulled,
+  ) async {
+    try {
+      if (!_familyNotificationsEnabled ||
+          !FamilyNotifications.isSupported ||
+          pulled.isEmpty) {
+        return;
+      }
+      final changes = <FamilyChange>[];
+      for (final ledgerId in pulled) {
+        final prior = before[ledgerId];
+        if (prior == null) continue;
+        final snapshot = await store.entriesForLedger(
+          ledgerId,
+          includeDeleted: true,
+        );
+        var afterMembers = const <FamilyMember>[];
+        final familyId = _findLedger(ledgerId)?.familyId;
+        if (familyId != null) afterMembers = await store.membersOf(familyId);
+        final firstSync = _notifBaselineLedgers.add(ledgerId);
+        final justJoined = _notifJustJoinedLedgers.remove(ledgerId);
+        if (justJoined || (firstSync && prior.hasNoEntries)) {
+          // First sync of a ledger without any local history (new device or
+          // just joined): only record a baseline, so the pulled history never
+          // produces a burst of notifications. A ledger that already had
+          // local entries is compared normally, so updates missed while the
+          // app was closed are still reported on the next sync.
+          continue;
+        }
+        final summary = FamilyChangeDetector.detect(
+          before: prior,
+          after: FamilySnapshot.from(
+            entries: snapshot,
+            members: afterMembers,
+          ),
+          selfUserId: _userId,
+        );
+        if (summary.isNotEmpty) {
+          changes.addAll(summary.changes);
+        }
+      }
+      if (changes.isEmpty) return;
+      await FamilyNotifications.show(
+        title: FamilyUpdateSummary.title,
+        body: FamilyUpdateSummary(changes).body,
+      );
+    } catch (e) {
+      debugPrint('FamilyNotifications: 检查家庭变更失败: $e');
+    }
+  }
+
   Future<void> syncNow() async {
     final c = cloud;
     if (c == null || !c.isEnabled || c.currentUser == null || _syncing) return;
@@ -746,6 +868,30 @@ class AppState extends ChangeNotifier {
       }
       await _reloadLedgers();
       _activeLedger ??= _ledgers.isNotEmpty ? _ledgers.first : null;
+
+      // Snapshot the locally stored family state before pulling anything so
+      // remote changes can be attributed to other members afterwards. A
+      // snapshot failure here must never break the sync itself.
+      final familyLedgers = _ledgers
+          .where((l) => l.isFamily && l.familyId != null)
+          .toList(growable: false);
+      final beforeSnapshots = <String, FamilySnapshot>{};
+      if (_familyNotificationsEnabled && FamilyNotifications.isSupported) {
+        for (final ledger in familyLedgers) {
+          try {
+            final familyId = ledger.familyId!;
+            beforeSnapshots[ledger.id] = FamilySnapshot.from(
+              entries: await store.entriesForLedger(
+                ledger.id,
+                includeDeleted: true,
+              ),
+              members: await store.membersOf(familyId),
+            );
+          } catch (e) {
+            debugPrint('FamilyNotifications: 读取同步前快照失败: $e');
+          }
+        }
+      }
 
       // 1. push local dirty entries
       final dirty = await store.dirtyEntries();
@@ -768,6 +914,15 @@ class AppState extends ChangeNotifier {
       }
       await _reloadEntries();
       await _reloadMembers();
+      if (_familyNotificationsEnabled && FamilyNotifications.isSupported) {
+        await _notifyFamilyUpdates(
+          beforeSnapshots,
+          [
+            for (final l in familyLedgers)
+              if (beforeSnapshots.containsKey(l.id)) l.id,
+          ],
+        );
+      }
       _lastSyncedAt = DateTime.now();
     } catch (e) {
       _syncError = '$e';

@@ -4,9 +4,11 @@ import 'package:ledger_core/ledger_core.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../widgets/asset_icon.dart';
+import '../widgets/family_notification_switch.dart';
 import '../widgets/ledger_actions.dart';
 import 'auth_page.dart';
 import 'asset_page.dart';
+import 'csv_transfer_page.dart';
 
 /// Bottom-tab page: profile, ledger switcher, sync status and about info.
 class MinePage extends StatefulWidget {
@@ -28,6 +30,12 @@ class _MinePageState extends State<MinePage> {
   Future<void> _openAssets() async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => const AssetPage()),
+    );
+  }
+
+  Future<void> _openCsvTransfer() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const CsvTransferPage()),
     );
   }
 
@@ -148,6 +156,10 @@ class _MinePageState extends State<MinePage> {
         const SectionTitle(title: '资产'),
         _AssetCard(state: state, onTap: _openAssets),
         const SectionTitle(title: '数据与同步'),
+        _CsvCard(onTap: _openCsvTransfer),
+        const SizedBox(height: 10),
+        FamilyNotificationSwitch(state: state),
+        const SizedBox(height: 10),
         _SyncCard(state: state, busy: _syncBusy, onSync: _sync),
         const SectionTitle(title: '关于'),
         const _AboutCard(),
@@ -157,6 +169,62 @@ class _MinePageState extends State<MinePage> {
 }
 
 // --------------------------------------------------------------- profile
+
+/// 「导入导出」入口：导出当前账本账单为 CSV，或从 CSV 导入。
+class _CsvCard extends StatelessWidget {
+  const _CsvCard({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassCard(
+      key: const ValueKey('csv-entry-card'),
+      radius: 22,
+      padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+      onTap: onTap,
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: AppColors.primary.withValues(alpha: 0.12),
+            ),
+            child: const Icon(
+              Icons.swap_vert_rounded,
+              size: 22,
+              color: AppColors.primaryDeep,
+            ),
+          ),
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '导入导出',
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.ink,
+                  ),
+                ),
+                SizedBox(height: 2),
+                Text(
+                  '导出账单为 CSV，或从 CSV 文件导入账单',
+                  style: TextStyle(fontSize: 11.5, color: AppColors.ink3),
+                ),
+              ],
+            ),
+          ),
+          const Icon(Icons.chevron_right, size: 20, color: AppColors.ink3),
+        ],
+      ),
+    );
+  }
+}
 
 /// 「资产管理」入口卡片：概览净资产、总资产、总负债，点击进入完整资产页。
 class _AssetCard extends StatelessWidget {
@@ -823,7 +891,7 @@ class _AboutCard extends StatelessWidget {
               SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  '数据导出：暂未实现，下一版本支持 CSV。',
+                  '数据导出 / 导入：在「数据与同步 → 导入导出」中完成，支持 CSV。',
                   style: TextStyle(fontSize: 12, color: AppColors.ink3),
                 ),
               ),

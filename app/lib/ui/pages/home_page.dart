@@ -7,6 +7,8 @@ import '../widgets/budget_dialog.dart';
 import '../widgets/category_icon.dart';
 import '../widgets/ledger_actions.dart';
 import 'add_entry_page.dart';
+import 'calendar_page.dart';
+import 'entries_page.dart';
 
 /// 首页：账本切换、月份切换、收支总览、预算占位卡和按天分组的近期账单。
 /// 背景与底部导航由外层脚手架提供，这里只返回可滚动内容。
@@ -57,8 +59,14 @@ class _HomePageState extends State<HomePage> {
             child: SectionTitle(
               title: state.isYearView ? '本年账单' : '近期账单',
               action: '查看更多',
-              onAction: () => _showSnack(
-                state.isYearView ? '按年显示已展示全年账单' : '完整账单请到「统计」页查看',
+              onAction: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => EntriesPage(
+                    initialScope: state.isYearView
+                        ? EntryScope.year
+                        : EntryScope.month,
+                  ),
+                ),
               ),
             ),
           ),
@@ -472,9 +480,27 @@ class _HomePageState extends State<HomePage> {
                   ),
                 ),
                 const Spacer(),
-                Text(
-                  state.isYearView ? '${state.month.year} 年' : '收支日历 ›',
-                  style: const TextStyle(fontSize: 12, color: AppColors.ink3),
+                InkWell(
+                  key: const ValueKey('open-calendar'),
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const CalendarPage(),
+                    ),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 3,
+                    ),
+                    child: Text(
+                      state.isYearView ? '${state.month.year} 年 · 日历 ›' : '收支日历 ›',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.ink3,
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),

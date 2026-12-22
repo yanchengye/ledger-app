@@ -1,4 +1,4 @@
-# 架构概览
+﻿# 架构概览
 
 > 应用显示名：**爱记账**（Dart 包名保持 `ledger_app`，只是工程标识，不影响桌面显示）。
 
@@ -63,4 +63,4 @@ Postgres（`supabase/schema.sql`）：`ledgers`、`entries`、`family_members`�
 
 ## 待办（P1）
 
-年度报告、CSV 导出、自定义分类、密码找回、多家庭、收支日历。另有：月度/年度预算（`budgets` 本地表，schema v2，按账本+期间保存，仅本机）、删除/退出账本（个人本地清除；家庭账主云端删除，成员退出；`ledgers_delete` RLS 仅 owner）、点击「我的」页昵称编辑（同步到 Supabase user metadata 与 `family_members.display_name`）。详见根目录 `记账App方案.md`。
+年度报告、自定义分类、密码找回、多家庭。另有：月度/年度预算（`budgets` 本地表，schema v2，按账本+期间保存，仅本机）、删除/退出账本（个人本地清除；家庭账主云端删除，成员退出；`ledgers_delete` RLS 仅 owner）、点击「我的」页昵称编辑（同步到 Supabase user metadata 与 `family_members.display_name`）。另有：收支日历（`calendar_page.dart`）、账单明细（`entries_page.dart`，首页「查看更多」和统计页入口）、CSV 导出/导入（`csv_export.dart`/`csv_import.dart` + `csv_transfer_page.dart`，分享面板/另存为/文件选择器使用 `share_plus`、`file_selector`）、家庭成员本地通知（`family_notifications.dart` + `family_change_detector.dart`，默认关闭、仅应用运行时、聚合为一条系统通知）、资产管理（仅本机）。详见根目录 `记账App方案.md`。
