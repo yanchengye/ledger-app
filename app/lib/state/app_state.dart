@@ -815,6 +815,10 @@ class AppState extends ChangeNotifier {
         // Keep the local copy and retry on the next sync.
         await store.setMeta(_avatarDirtyKey, '1');
       }
+    } else {
+      // Not signed in yet: mark pending so the avatar is uploaded after the
+      // next sign-in sync.
+      await store.setMeta(_avatarDirtyKey, '1');
     }
     if (value.isEmpty) {
       await store.deleteAvatar(_userId);
