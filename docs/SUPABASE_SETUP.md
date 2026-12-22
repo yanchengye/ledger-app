@@ -25,6 +25,7 @@
 - `invites` 邀请码（RLS 无策略，只能通过函数访问）
 - RLS 策略：所有读写都按「是否账本拥有者 / 家庭是否含当前用户」判断
 - 函数 `create_invite(uuid)`、`join_family(text)`：`SECURITY DEFINER`，生成 / 兑换 6 位邀请码（24 小时、一次性、只有账主能生成）
+- 函数 `get_database_usage()`：返回整个项目的数据库已用字节数和配额，用于「我的 → 数据库容量」容量条（仅登录用户可调用）
 - 把 `entries`、`family_members` 加入 `supabase_realtime` 发布
 
 **注意**：`join_family` 返回的是 `ledgers` 行（`setof ledgers`）；客户端拿到后会用相同 id 在本地创建镜像账本。
@@ -70,6 +71,12 @@ create policy "entries_select" on public.entries
 - **邀请码**：`invites` 表 RLS 打开且没有策略 → 客户端直接查不到；只能通过 `create_invite` / `join_family` 两个函数。`join_family` 会锁住邀请码行并检查过期与撤销。
 
 要验证权限，建议用两个真实邮箱账号在真机上走一遍（见 README 的验收清单）。
+
+### 我的 → 数据库容量
+
+「我的」页面「数据与同步」里的容量条读取 `get_database_usage()`：`used_bytes` 来自 PostgreSQL 的 `pg_database_size(current_database())`，是**整个 Supabase 项目数据库的大小**（所有账号、所有表共用，不是当前用户自己的账单大小）；`quota_bytes` 是配额，Free 套餐按 500 MB（`524288000` 字节）显示。配额只是一个展示用的值，套餐变化后在 SQL Editor 里 `create or replace function public.get_database_usage()` 改掉即可，不用重新发版。
+
+如果 App 提示「数据库容量查询尚未启用」，说明线上数据库还没有这个函数：把最新的 `supabase/schema.sql` 全文（或末尾 `Database capacity` 这一段）在 SQL Editor 执行一次。函数不存在不影响记账、同步和删除家庭；容量条会在卡片内提示错误并提供「重试」。
 
 ## 6. 同步策略（客户端）
 

@@ -1,10 +1,11 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ledger_core/ledger_core.dart';
 
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../widgets/ledger_actions.dart';
+import '../widgets/user_avatar.dart';
 import 'auth_page.dart';
 
 /// 家庭共享 · 底部导航第 4 屏。
@@ -259,6 +260,7 @@ class _FamilyPageState extends State<FamilyPage> {
         members: state.members,
         inviting: _busy,
         onInvite: _invite,
+        avatarFor: state.avatarFor,
       ),
       if (state.syncError != null) ...[
         const SizedBox(height: 12),
@@ -282,6 +284,7 @@ class _FamilyPageState extends State<FamilyPage> {
         currentUserId: state.userId,
         canManage: state.permissions.canManageFamily(ledger),
         onAction: _onMemberAction,
+        avatarFor: state.avatarFor,
       ),
       _buildPrivacyNote(),
     ];
@@ -641,12 +644,14 @@ class _FamilyCoverCard extends StatelessWidget {
     required this.members,
     required this.onInvite,
     required this.inviting,
+    this.avatarFor,
   });
 
   final Ledger ledger;
   final List<FamilyMember> members;
   final VoidCallback onInvite;
   final bool inviting;
+  final String? Function(String userId)? avatarFor;
 
   @override
   Widget build(BuildContext context) {
@@ -714,7 +719,7 @@ class _FamilyCoverCard extends StatelessWidget {
                   const SizedBox(height: 14),
                   Row(
                     children: [
-                      Expanded(child: _AvatarStack(members: members)),
+                      Expanded(child: _AvatarStack(members: members, avatarFor: avatarFor)),
                       const SizedBox(width: 8),
                       _GradientButton(
                         label: inviting ? '邀请中…' : '邀请家人',
@@ -736,9 +741,10 @@ class _FamilyCoverCard extends StatelessWidget {
 }
 
 class _AvatarStack extends StatelessWidget {
-  const _AvatarStack({required this.members});
+  const _AvatarStack({required this.members, this.avatarFor});
 
   final List<FamilyMember> members;
+  final String? Function(String userId)? avatarFor;
 
   @override
   Widget build(BuildContext context) {
@@ -764,6 +770,7 @@ class _AvatarStack extends StatelessWidget {
                 seed: shown[i].userId,
                 size: 34,
                 borderWidth: 2,
+                avatarBase64: avatarFor?.call(shown[i].userId),
               ),
             ),
           if (overflow > 0)
@@ -800,12 +807,14 @@ class _PersonAvatar extends StatelessWidget {
     required this.seed,
     this.size = 34,
     this.borderWidth = 0,
+    this.avatarBase64,
   });
 
   final String name;
   final String seed;
   final double size;
   final double borderWidth;
+  final String? avatarBase64;
 
   static const _palettes = <List<Color>>[
     [Color(0xFF58C8B8), Color(0xFF1CA3A0)],
@@ -823,7 +832,7 @@ class _PersonAvatar extends StatelessWidget {
       hash = (hash * 31 + unit) & 0x7fffffff;
     }
     final colors = _palettes[hash % _palettes.length];
-    return Container(
+    final fallback = Container(
       width: size,
       height: size,
       alignment: Alignment.center,
@@ -849,6 +858,28 @@ class _PersonAvatar extends StatelessWidget {
                 height: 1,
               ),
             ),
+    );
+    final provider = avatarImageProvider(avatarBase64);
+    if (provider == null) return fallback;
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: borderWidth > 0
+            ? Border.all(color: const Color(0xEAFFFFFF), width: borderWidth)
+            : null,
+      ),
+      child: ClipOval(
+        child: Image(
+          image: provider,
+          width: size,
+          height: size,
+          fit: BoxFit.cover,
+          gaplessPlayback: true,
+          errorBuilder: (_, __, ___) => fallback,
+        ),
+      ),
     );
   }
 }
@@ -1288,12 +1319,14 @@ class _MembersCard extends StatelessWidget {
     required this.currentUserId,
     required this.canManage,
     required this.onAction,
+    this.avatarFor,
   });
 
   final List<FamilyMember> members;
   final String currentUserId;
   final bool canManage;
   final void Function(FamilyMember member, String action) onAction;
+  final String? Function(String userId)? avatarFor;
 
   @override
   Widget build(BuildContext context) {
@@ -1357,6 +1390,7 @@ class _MembersCard extends StatelessWidget {
             name: member.displayName,
             seed: member.userId,
             size: 36,
+            avatarBase64: avatarFor?.call(member.userId),
           ),
           const SizedBox(width: 10),
           Expanded(

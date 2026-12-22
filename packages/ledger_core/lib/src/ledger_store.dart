@@ -1,6 +1,7 @@
 import 'package:sqflite_common/sqlite_api.dart';
 
 import 'assets.dart';
+import 'avatar_and_budget_sync.dart';
 import 'ids.dart';
 import 'models.dart';
 import 'schema.dart';
@@ -25,6 +26,10 @@ class LedgerStore {
         onUpgrade: (db, oldVersion, newVersion) async {
           if (oldVersion < 2) await createBudgetsTable(db);
           if (oldVersion < 3) await createAssetAccountsTable(db);
+          if (oldVersion < 4) {
+            await upgradeBudgetsForSync(db);
+            await createAvatarCacheTable(db);
+          }
         },
       ),
     );
@@ -212,6 +217,143 @@ class LedgerStore {
       where: 'ledger_id = ? AND period = ? AND period_key = ?',
       whereArgs: [ledgerId, period, periodKey],
     );
+  }
+
+  // ---------------------------------------- syncable family budget targets
+  // Personal ledgers keep using the simple methods above (local only).
+  // Family ledgers use the rows below; `updated_at` is the server timestamp
+  // used for last-write-wins, `dirty` marks local edits waiting for upload.
+
+  Future<FamilyBudget?> familyBudgetTarget({
+    required String ledgerId,
+    required String period,
+    required String periodKey,
+  }) async {
+    final rows = await db.query(
+      'budgets',
+      where: 'ledger_id = ? AND period = ? AND period_key = ?',
+      whereArgs: [ledgerId, period, periodKey],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return _familyBudgetFromRow(rows.first);
+  }
+
+  Future<List<FamilyBudget>> listFamilyBudgets(String ledgerId) async {
+    final rows = await db.query(
+      'budgets',
+      where: 'ledger_id = ?',
+      whereArgs: [ledgerId],
+    );
+    return rows.map(_familyBudgetFromRow).toList();
+  }
+
+  Future<List<FamilyBudget>> dirtyFamilyBudgets() async {
+    final rows = await db.query('budgets', where: 'dirty = 1');
+    return rows.map(_familyBudgetFromRow).toList();
+  }
+
+  FamilyBudget _familyBudgetFromRow(Map<String, Object?> r) => FamilyBudget(
+        ledgerId: r['ledger_id'] as String,
+        period: r['period'] as String,
+        periodKey: r['period_key'] as String,
+        amountCents: (r['amount_cents'] as num?)?.toInt(),
+        updatedAt: (r['updated_at'] as num?)?.toInt() ?? 0,
+        dirty: ((r['dirty'] as num?)?.toInt() ?? 0) == 1,
+      );
+
+  /// Marks a local edit of a family budget. [nowMs] (local clock) is only
+  /// used until the server returns its authoritative timestamp.
+  Future<void> setDirtyFamilyBudget({
+    required String ledgerId,
+    required String period,
+    required String periodKey,
+    required int? amountCents,
+    int? nowMs,
+  }) async {
+    if (amountCents != null && amountCents <= 0) {
+      throw ArgumentError.value(amountCents, 'amountCents', 'must be > 0');
+    }
+    await db.insert(
+      'budgets',
+      {
+        'ledger_id': ledgerId,
+        'period': period,
+        'period_key': periodKey,
+        'amount_cents': amountCents,
+        'updated_at': nowMs ?? DateTime.now().millisecondsSinceEpoch,
+        'dirty': 1,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  /// Applies a row received from the server (last-write-wins by updated_at).
+  /// A pending local edit that is newer is kept. Deleted (null amount) rows
+  /// stay as tombstones so a clear is synced rather than resurrected.
+  Future<bool> applyRemoteFamilyBudget(FamilyBudget remote) async {
+    final local = await familyBudgetTarget(
+      ledgerId: remote.ledgerId,
+      period: remote.period,
+      periodKey: remote.periodKey,
+    );
+    if (local != null && local.dirty && local.updatedAt > remote.updatedAt) {
+      return false;
+    }
+    if (local != null &&
+        !local.dirty &&
+        local.updatedAt >= remote.updatedAt) {
+      return false;
+    }
+    await db.insert(
+      'budgets',
+      {
+        'ledger_id': remote.ledgerId,
+        'period': remote.period,
+        'period_key': remote.periodKey,
+        'amount_cents': remote.amountCents,
+        'updated_at': remote.updatedAt,
+        'dirty': 0,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+    return true;
+  }
+
+  Future<void> markFamilyBudgetSynced({
+    required String ledgerId,
+    required String period,
+    required String periodKey,
+    required int updatedAt,
+  }) async {
+    await db.update(
+      'budgets',
+      {'dirty': 0, 'updated_at': updatedAt},
+      where: 'ledger_id = ? AND period = ? AND period_key = ?',
+      whereArgs: [ledgerId, period, periodKey],
+    );
+  }
+
+  // ------------------------------------------------------- avatar cache
+  Future<CachedAvatar?> avatarFor(String userId) async {
+    final rows = await db.query('avatar_cache',
+        where: 'user_id = ?', whereArgs: [userId], limit: 1);
+    if (rows.isEmpty) return null;
+    return CachedAvatar.fromMap(rows.first);
+  }
+
+  Future<List<CachedAvatar>> listAvatars() async {
+    final rows = await db.query('avatar_cache');
+    return rows.map(CachedAvatar.fromMap).toList();
+  }
+
+  Future<void> upsertAvatar(CachedAvatar avatar) async {
+    await db.insert('avatar_cache', avatar.toMap(),
+        conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<void> deleteAvatar(String userId) async {
+    await db.delete('avatar_cache', where: 'user_id = ?', whereArgs: [userId]);
   }
 
   // -------------------------------------------------------------- entries

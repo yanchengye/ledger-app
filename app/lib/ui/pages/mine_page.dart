@@ -3,9 +3,12 @@ import 'package:ledger_core/ledger_core.dart';
 
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
+import '../../services/avatar_service.dart';
 import '../widgets/asset_icon.dart';
+import '../widgets/database_capacity_card.dart';
 import '../widgets/family_notification_switch.dart';
 import '../widgets/ledger_actions.dart';
+import '../widgets/user_avatar.dart';
 import 'auth_page.dart';
 import 'asset_page.dart';
 import 'csv_transfer_page.dart';
@@ -37,6 +40,88 @@ class _MinePageState extends State<MinePage> {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => const CsvTransferPage()),
     );
+  }
+
+  /// 点击头像：从相册/文件选择一张图片，裁剪成 256 像素正方形 JPEG，
+  /// 转成 base64 保存到本机并上传到服务器 profile。也可移除头像。
+  Future<void> _editAvatar(AppState state) async {
+    final hasAvatar = state.myAvatarBase64 != null;
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: const Color(0xFFFBF6F0),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 10),
+            Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color: const Color(0x33463728),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 8),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined,
+                  color: AppColors.primaryDeep),
+              title: Text(hasAvatar ? '更换头像' : '选择头像',
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
+              onTap: () => Navigator.of(sheetContext).pop('pick'),
+            ),
+            if (hasAvatar)
+              ListTile(
+                leading: const Icon(Icons.delete_outline_rounded,
+                    color: AppColors.expense),
+                title: const Text('移除头像',
+                    style: TextStyle(color: AppColors.expense)),
+                onTap: () => Navigator.of(sheetContext).pop('remove'),
+              ),
+            ListTile(
+              title: const Text('取消', textAlign: TextAlign.center),
+              onTap: () => Navigator.of(sheetContext).pop(),
+            ),
+            const SizedBox(height: 6),
+          ],
+        ),
+      ),
+    );
+    if (action == null || !mounted) return;
+    String value = '';
+    if (action == 'pick') {
+      try {
+        final picked = await AvatarPicker.pick();
+        if (picked.canceled || picked.avatarBase64 == null) return;
+        value = picked.avatarBase64!;
+      } catch (e) {
+        if (!mounted) return;
+        _showSnack('选择头像失败：${e.toString().replaceFirst('FormatException: ', '')}');
+        return;
+      }
+    }
+    if (!mounted) return;
+    try {
+      final uploadError = await state.updateAvatar(value);
+      if (!mounted) return;
+      if (uploadError != null) {
+        _showSnack('头像已保存在本机，但上传服务器失败：$uploadError');
+      } else {
+        _showSnack(value.isEmpty ? '已移除头像' : '头像已更新');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      _showSnack('保存头像失败：$e');
+    }
+  }
+
+  void _showSnack(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _switchLedger(Ledger ledger) async {
@@ -150,6 +235,7 @@ class _MinePageState extends State<MinePage> {
           onLogin: _openAuth,
           onSignOut: _confirmSignOut,
           onEditName: () => _editNickname(state),
+          onEditAvatar: () => _editAvatar(state),
         ),
         const SectionTitle(title: '账本'),
         _LedgerCard(state: state, onTapLedger: _switchLedger, onDelete: _deleteLedger),
@@ -161,6 +247,8 @@ class _MinePageState extends State<MinePage> {
         FamilyNotificationSwitch(state: state),
         const SizedBox(height: 10),
         _SyncCard(state: state, busy: _syncBusy, onSync: _sync),
+        const SizedBox(height: 10),
+        DatabaseCapacityCard(state: state),
         const SectionTitle(title: '关于'),
         const _AboutCard(),
       ],
@@ -326,12 +414,14 @@ class _ProfileCard extends StatelessWidget {
     required this.onLogin,
     required this.onSignOut,
     required this.onEditName,
+    required this.onEditAvatar,
   });
 
   final AppState state;
   final VoidCallback onLogin;
   final VoidCallback onSignOut;
   final VoidCallback onEditName;
+  final VoidCallback onEditAvatar;
 
   @override
   Widget build(BuildContext context) {
@@ -344,7 +434,48 @@ class _ProfileCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              _ProfileAvatar(name: state.displayName),
+              GestureDetector(
+                key: const ValueKey('edit-avatar'),
+                behavior: HitTestBehavior.opaque,
+                onTap: onEditAvatar,
+                child: Tooltip(
+                  message: '点击更换头像',
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      _ProfileAvatar(
+                        name: state.displayName,
+                        avatarBase64: state.myAvatarBase64,
+                      ),
+                      Positioned(
+                        right: -2,
+                        bottom: -2,
+                        child: Container(
+                          width: 22,
+                          height: 22,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: const Color(0x1F463728)),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x22120C08),
+                                blurRadius: 4,
+                                offset: Offset(0, 1),
+                              ),
+                            ],
+                          ),
+                          child: const Icon(
+                            Icons.photo_camera_outlined,
+                            size: 13,
+                            color: AppColors.primaryDeep,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
@@ -451,9 +582,10 @@ class _ProfileCard extends StatelessWidget {
 }
 
 class _ProfileAvatar extends StatelessWidget {
-  const _ProfileAvatar({required this.name});
+  const _ProfileAvatar({required this.name, this.avatarBase64});
 
   final String name;
+  final String? avatarBase64;
 
   @override
   Widget build(BuildContext context) {
@@ -477,16 +609,20 @@ class _ProfileAvatar extends StatelessWidget {
           ),
         ],
       ),
-      child: initial.isEmpty
-          ? const Icon(Icons.person, size: 28, color: Colors.white)
-          : Text(
-              initial,
-              style: const TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w700,
-                color: Colors.white,
+      child: AvatarImage(
+        base64: avatarBase64,
+        size: 56,
+        fallback: initial.isEmpty
+            ? const Icon(Icons.person, size: 28, color: Colors.white)
+            : Text(
+                initial,
+                style: const TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
               ),
-            ),
+      ),
     );
   }
 }

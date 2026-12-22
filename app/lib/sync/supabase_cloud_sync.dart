@@ -144,6 +144,83 @@ class SupabaseCloudSync implements CloudSync {
     await _persistSession();
   }
 
+  // ---------------------------------------------------- avatar / family budgets
+  @override
+  Future<void> updateAvatar(String avatarBase64) async {
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) throw CloudException('请先登录');
+    if (avatarBase64.length > 320000) {
+      throw CloudException('头像图片过大，请换一张小一点的图片');
+    }
+    await _client.from('profiles').upsert({
+      'user_id': uid,
+      'avatar_base64': avatarBase64,
+      'updated_at': DateTime.now().millisecondsSinceEpoch,
+    });
+  }
+
+  @override
+  Future<List<CachedAvatar>> pullAvatars() async {
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) throw CloudException('请先登录');
+    final rows = await _client.from('profiles').select();
+    return (rows as List)
+        .map((r) => CachedAvatar.fromMap(Map<String, dynamic>.from(r as Map)))
+        .toList();
+  }
+
+  @override
+  Future<List<FamilyBudget>> pullFamilyBudgets(List<String> ledgerIds) async {
+    if (ledgerIds.isEmpty) return const [];
+    final rows = await _client
+        .from('ledger_budgets')
+        .select()
+        .inFilter('ledger_id', ledgerIds);
+    return (rows as List)
+        .map((r) {
+          final m = Map<String, dynamic>.from(r as Map);
+          return FamilyBudget(
+            ledgerId: m['ledger_id'] as String,
+            period: (m['period'] as String?) ?? 'month',
+            periodKey: (m['period_key'] as String?) ?? '',
+            amountCents: (m['amount_cents'] as num?)?.toInt(),
+            updatedAt: (m['updated_at'] as num?)?.toInt() ?? 0,
+          );
+        })
+        .toList();
+  }
+
+  @override
+  Future<FamilyBudget> upsertFamilyBudget(FamilyBudget budget) async {
+    final uid = _client.auth.currentUser?.id;
+    if (uid == null) throw CloudException('请先登录');
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final rows = await _client
+        .from('ledger_budgets')
+        .upsert({
+          'ledger_id': budget.ledgerId,
+          'period': budget.period,
+          'period_key': budget.periodKey,
+          'amount_cents': budget.amountCents,
+          'updated_at': now,
+          'updated_by': uid,
+        }, onConflict: 'ledger_id,period,period_key')
+        .select();
+    final list = rows as List;
+    final m = list.isEmpty
+        ? <String, dynamic>{}
+        : Map<String, dynamic>.from(list.first as Map);
+    return FamilyBudget(
+      ledgerId: budget.ledgerId,
+      period: budget.period,
+      periodKey: budget.periodKey,
+      amountCents: m.containsKey('amount_cents')
+          ? (m['amount_cents'] as num?)?.toInt()
+          : budget.amountCents,
+      updatedAt: (m['updated_at'] as num?)?.toInt() ?? now,
+    );
+  }
+
   // ------------------------------------------------------------- mapping
   static Map<String, dynamic> _entryToRow(LedgerEntry e) => {
         'id': e.id,
@@ -368,6 +445,39 @@ class SupabaseCloudSync implements CloudSync {
     }
   }
 
+  // ------------------------------------------------------- database capacity
+  @override
+  Future<DatabaseUsage> fetchDatabaseUsage() async {
+    _requireUser();
+    try {
+      final result = await _client.rpc('get_database_usage');
+      final row = result is List
+          ? (result.isEmpty
+              ? null
+              : Map<String, dynamic>.from(result.first as Map))
+          : (result is Map ? Map<String, dynamic>.from(result) : null);
+      final used = (row?['used_bytes'] as num?)?.toInt();
+      final quota = (row?['quota_bytes'] as num?)?.toInt();
+      if (row == null || used == null || quota == null || quota <= 0) {
+        throw CloudException('容量查询返回格式异常，请更新 supabase/schema.sql');
+      }
+      return DatabaseUsage(
+        usedBytes: used < 0 ? 0 : used,
+        quotaBytes: quota,
+      );
+    } on PostgrestException catch (e) {
+      // 42883 = function does not exist; PGRST202 = PostgREST cannot find it.
+      if (e.code == '42883' ||
+          e.code == 'PGRST202' ||
+          e.message.contains('get_database_usage')) {
+        throw CloudException(
+          '数据库容量查询尚未启用，请在 Supabase SQL Editor 执行最新的 supabase/schema.sql',
+        );
+      }
+      throw CloudException('查询数据库容量失败：${e.message}');
+    }
+  }
+
   /// Subscribes to changes on the entries table that pass RLS.
   Stream<void> _watchRemoteChanges() {
     final controller = StreamController<void>.broadcast();
@@ -389,6 +499,18 @@ class SupabaseCloudSync implements CloudSync {
             event: PostgresChangeEvent.all,
             schema: 'public',
             table: 'family_members',
+            callback: (_) => controller.add(null),
+          )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'ledger_budgets',
+            callback: (_) => controller.add(null),
+          )
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'profiles',
             callback: (_) => controller.add(null),
           )
           .subscribe();

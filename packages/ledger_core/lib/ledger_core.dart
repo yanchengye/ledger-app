@@ -1,5 +1,6 @@
 export 'src/categories.dart';
 export 'src/assets.dart';
+export 'src/avatar_and_budget_sync.dart';
 export 'src/csv_export.dart';
 export 'src/csv_import.dart';
 export 'src/ids.dart';

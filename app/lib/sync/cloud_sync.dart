@@ -16,6 +16,19 @@ class CloudException implements Exception {
   String toString() => message;
 }
 
+/// Project-wide database usage reported by Supabase (not per-account data).
+class DatabaseUsage {
+  const DatabaseUsage({required this.usedBytes, required this.quotaBytes});
+
+  /// Size of the whole Supabase project database, in bytes.
+  final int usedBytes;
+
+  /// Database allowance shown in the capacity bar, in bytes.
+  final int quotaBytes;
+
+  double get ratio => quotaBytes <= 0 ? 0 : usedBytes / quotaBytes;
+}
+
 /// The optional cloud layer. When Supabase is not configured the app runs in
 /// pure local mode and `cloud` is null.
 ///
@@ -43,6 +56,21 @@ abstract class CloudSync {
 
   /// Updates the signed-in account's display name (user metadata).
   Future<void> updateDisplayName(String displayName);
+
+  /// Uploads the signed-in user's avatar as base64 JPEG text (empty = none)
+  /// to the server profile table, readable by family members.
+  Future<void> updateAvatar(String avatarBase64);
+
+  /// Reads the avatars visible to the current user: their own profile plus
+  /// the profiles of people sharing a family ledger with them.
+  Future<List<CachedAvatar>> pullAvatars();
+
+  /// Family ledger monthly / yearly targets stored on the server.
+  Future<List<FamilyBudget>> pullFamilyBudgets(List<String> ledgerIds);
+
+  /// Inserts or updates one family budget row and returns the stored row with
+  /// the server authoritative timestamp.
+  Future<FamilyBudget> upsertFamilyBudget(FamilyBudget budget);
 
   /// Uploads one entry (insert or update, keyed by id).
   Future<void> upsertEntry(LedgerEntry entry);
@@ -86,4 +114,8 @@ abstract class CloudSync {
   /// Family owner only: permanently deletes the family ledger on the server
   /// (members, entries, invites and the ledger row itself).
   Future<void> deleteFamily(String familyId);
+
+  /// Whole-project database usage for the capacity bar on the Mine page.
+  /// Reads the `get_database_usage` SQL function in supabase/schema.sql.
+  Future<DatabaseUsage> fetchDatabaseUsage();
 }

@@ -65,6 +65,45 @@ class AppState extends ChangeNotifier {
   DateTime? _lastSyncedAt;
   DateTime? get lastSyncedAt => _lastSyncedAt;
 
+  // --------------------------------------------------- cloud database usage
+  // Whole Supabase project database size, shown as a capacity bar on the Mine
+  // page. Kept in memory only; refreshed on sign-in, after a successful sync
+  // and when the user asks to refresh.
+  DatabaseUsage? _databaseUsage;
+  DatabaseUsage? get databaseUsage => _databaseUsage;
+  bool _usageLoading = false;
+  bool get databaseUsageLoading => _usageLoading;
+  String? _usageError;
+  String? get databaseUsageError => _usageError;
+
+  /// Fetches the Supabase database size. Never throws: the error is exposed
+  /// through [databaseUsageError] so the Mine page can show it inline.
+  Future<void> refreshDatabaseUsage() async {
+    final c = cloud;
+    if (c == null || !c.isEnabled || !isCloudSignedIn) {
+      _databaseUsage = null;
+      _usageError = null;
+      _usageLoading = false;
+      notifyListeners();
+      return;
+    }
+    if (_usageLoading) return;
+    _usageLoading = true;
+    _usageError = null;
+    notifyListeners();
+    try {
+      final usage = await c.fetchDatabaseUsage();
+      // Signed out while the request was in flight: drop the stale result.
+      if (!isCloudSignedIn) return;
+      _databaseUsage = usage;
+    } catch (e) {
+      _usageError = e is CloudException ? e.message : '$e';
+    } finally {
+      _usageLoading = false;
+      notifyListeners();
+    }
+  }
+
   // Budget targets of the active ledger for the selected month / year. The
   // local SQLite store is the source of truth; budgets are per device and per
   // ledger and are not uploaded to the shared family ledger.
@@ -72,6 +111,27 @@ class AppState extends ChangeNotifier {
   int? _yearBudgetCents;
   int? get monthBudgetCents => _monthBudgetCents;
   int? get yearBudgetCents => _yearBudgetCents;
+
+  /// Whether the budget shown for the active ledger is shared with family
+  /// members through the cloud (family ledger while signed in).
+  bool get areBudgetsShared =>
+      isFamilyLedger &&
+      isCloudSignedIn &&
+      (cloud?.isEnabled ?? false);
+
+  // Avatars (base64 JPEG) keyed by user id: the signed-in user's own avatar
+  // plus family members' avatars pulled from the server, cached locally.
+  Map<String, String> _avatars = const {};
+  String? get myAvatarBase64 {
+    final own = _avatars[_userId];
+    return (own != null && own.isNotEmpty) ? own : null;
+  }
+
+  /// Base64 avatar of a family member, or null when they have none.
+  String? avatarFor(String userId) {
+    final value = _avatars[userId];
+    return (value != null && value.isNotEmpty) ? value : null;
+  }
 
   /// Total expense (cents) of the selected year for the active ledger.
   int _yearExpenseCents = 0;
@@ -163,6 +223,7 @@ class AppState extends ChangeNotifier {
     await _reloadMembers();
     await _reloadBudgets();
     await _reloadAssets();
+    await _reloadAvatars();
 
     _remoteSub?.cancel();
     _remoteSub = cloud?.onRemoteChange.listen((_) => _scheduleSync());
@@ -196,19 +257,38 @@ class AppState extends ChangeNotifier {
       _yearBudgetCents = null;
       return;
     }
-    final month = await store.budgetTarget(
-      ledgerId: ledger.id,
-      period: 'month',
-      periodKey: _monthKey,
-    );
-    final year = await store.budgetTarget(
-      ledgerId: ledger.id,
-      period: 'year',
-      periodKey: _yearKey,
-    );
+    final int? month;
+    final int? year;
+    if (ledger.isFamily) {
+      month = (await store.familyBudgetTarget(
+              ledgerId: ledger.id, period: 'month', periodKey: _monthKey))
+          ?.amountCents;
+      year = (await store.familyBudgetTarget(
+              ledgerId: ledger.id, period: 'year', periodKey: _yearKey))
+          ?.amountCents;
+    } else {
+      month = await store.budgetTarget(
+        ledgerId: ledger.id,
+        period: 'month',
+        periodKey: _monthKey,
+      );
+      year = await store.budgetTarget(
+        ledgerId: ledger.id,
+        period: 'year',
+        periodKey: _yearKey,
+      );
+    }
     if (!identical(_activeLedger, ledger)) return;
     _monthBudgetCents = month;
     _yearBudgetCents = year;
+  }
+
+  Future<void> _reloadAvatars() async {
+    final rows = await store.listAvatars();
+    _avatars = {
+      for (final row in rows)
+        if (row.avatarBase64.isNotEmpty) row.userId: row.avatarBase64,
+    };
   }
 
   Future<void> _reloadAssets() async {
@@ -343,6 +423,10 @@ class AppState extends ChangeNotifier {
   Future<void> setMonthBudget(int? amountCents) async {
     final ledger = _activeLedger;
     if (ledger == null) throw StateError('没有可用账本');
+    if (ledger.isFamily) {
+      await _setFamilyBudget(ledger, period: 'month', periodKey: _monthKey, amountCents: amountCents);
+      return;
+    }
     if (amountCents == null) {
       await store.clearBudgetTarget(
           ledgerId: ledger.id, period: 'month', periodKey: _monthKey);
@@ -362,6 +446,10 @@ class AppState extends ChangeNotifier {
   Future<void> setYearBudget(int? amountCents) async {
     final ledger = _activeLedger;
     if (ledger == null) throw StateError('没有可用账本');
+    if (ledger.isFamily) {
+      await _setFamilyBudget(ledger, period: 'year', periodKey: _yearKey, amountCents: amountCents);
+      return;
+    }
     if (amountCents == null) {
       await store.clearBudgetTarget(
           ledgerId: ledger.id, period: 'year', periodKey: _yearKey);
@@ -374,6 +462,91 @@ class AppState extends ChangeNotifier {
     }
     await _reloadBudgets();
     notifyListeners();
+  }
+
+  /// Family ledger target: stored locally as a pending edit and pushed to the
+  /// shared server row so every member's device shows the same goal.
+  Future<void> _setFamilyBudget(
+    Ledger ledger, {
+    required String period,
+    required String periodKey,
+    required int? amountCents,
+  }) async {
+    await store.setDirtyFamilyBudget(
+      ledgerId: ledger.id,
+      period: period,
+      periodKey: periodKey,
+      amountCents: amountCents,
+    );
+    await _reloadBudgets();
+    notifyListeners();
+    // Try to push right away so the other members get it via Realtime.
+    await _pushDirtyBudgets();
+    _scheduleSync();
+  }
+
+  /// Uploads pending family targets. A failure keeps them dirty for the next
+  /// sync; it never throws (the value is already saved on this device).
+  Future<void> _pushDirtyBudgets() async {
+    final c = cloud;
+    if (c == null || !c.isEnabled || !isCloudSignedIn) return;
+    try {
+      final dirty = await store.dirtyFamilyBudgets();
+      for (final budget in dirty) {
+        final saved = await c.upsertFamilyBudget(budget);
+        await store.markFamilyBudgetSynced(
+          ledgerId: budget.ledgerId,
+          period: budget.period,
+          periodKey: budget.periodKey,
+          updatedAt: saved.updatedAt,
+        );
+      }
+      if (dirty.isNotEmpty) await _reloadBudgets();
+    } catch (e) {
+      _syncError = '$e';
+    }
+  }
+
+  /// Push dirty family targets, pull shared ones, and re-check for edits that
+  /// raced with the pull. Called from syncNow inside its own try/catch.
+  Future<void> _syncFamilyBudgets(
+      CloudSync c, List<Ledger> familyLedgers) async {
+    for (final budget in await store.dirtyFamilyBudgets()) {
+      final saved = await c.upsertFamilyBudget(budget);
+      await store.markFamilyBudgetSynced(
+        ledgerId: budget.ledgerId,
+        period: budget.period,
+        periodKey: budget.periodKey,
+        updatedAt: saved.updatedAt,
+      );
+    }
+    await _pullFamilyBudgets(c, familyLedgers);
+    final pending = await store.dirtyFamilyBudgets();
+    for (final budget in pending) {
+      // A push from another device may have raced with a newer local edit.
+      final saved = await c.upsertFamilyBudget(budget);
+      await store.markFamilyBudgetSynced(
+        ledgerId: budget.ledgerId,
+        period: budget.period,
+        periodKey: budget.periodKey,
+        updatedAt: saved.updatedAt,
+      );
+    }
+  }
+
+  /// Pulls family targets from the server (last-write-wins by updated_at).
+  Future<void> _pullFamilyBudgets(CloudSync c, List<Ledger> familyLedgers) async {
+    if (familyLedgers.isEmpty) return;
+    final remote = await c.pullFamilyBudgets(
+      [for (final l in familyLedgers) l.id],
+    );
+    var changed = false;
+    for (final row in remote) {
+      if (await store.applyRemoteFamilyBudget(row)) changed = true;
+    }
+    if (changed) {
+      await _reloadBudgets();
+    }
   }
 
 
@@ -623,6 +796,79 @@ class AppState extends ChangeNotifier {
   }
 
   // ------------------------------------------------------------- assets API
+  // ------------------------------------------------------------ avatar API
+  /// Saves the signed-in user's avatar locally (base64 JPEG) and uploads it
+  /// to the server profile table so family and other devices see it.
+  /// Pass an empty string to remove the avatar. Returns an error message when
+  /// the upload failed (the local save still succeeded), or null on success.
+  Future<String?> updateAvatar(String avatarBase64) async {
+    final value = avatarBase64.trim();
+    final c = cloud;
+    final signedIn = c != null && c.isEnabled && isCloudSignedIn;
+    String? uploadError;
+    if (signedIn) {
+      try {
+        await c.updateAvatar(value);
+        await store.setMeta(_avatarDirtyKey, '0');
+      } catch (e) {
+        uploadError = e.toString().replaceFirst('CloudException: ', '');
+        // Keep the local copy and retry on the next sync.
+        await store.setMeta(_avatarDirtyKey, '1');
+      }
+    }
+    if (value.isEmpty) {
+      await store.deleteAvatar(_userId);
+    } else {
+      await store.upsertAvatar(CachedAvatar(
+        userId: _userId,
+        avatarBase64: value,
+        updatedAt: DateTime.now().millisecondsSinceEpoch,
+      ));
+    }
+    await _reloadAvatars();
+    notifyListeners();
+    if (signedIn && uploadError == null) _scheduleSync();
+    return uploadError;
+  }
+
+  static const String _avatarDirtyKey = 'avatar_dirty';
+
+  /// Uploads a locally changed avatar that failed to reach the server before.
+  Future<void> _pushDirtyAvatar(CloudSync c) async {
+    if (await store.getMeta(_avatarDirtyKey) != '1') return;
+    final value = await store.avatarFor(_userId);
+    await c.updateAvatar(value?.avatarBase64 ?? '');
+    await store.setMeta(_avatarDirtyKey, '0');
+  }
+
+  /// Pulls avatars visible to this user and caches them locally.
+  Future<void> _pullAvatars(CloudSync c) async {
+    final remote = await c.pullAvatars();
+    // A local change that could not be uploaded yet must not be overwritten
+    // by the older server copy.
+    final ownDirty = await store.getMeta(_avatarDirtyKey) == '1';
+    var changed = false;
+    for (final avatar in remote) {
+      if (ownDirty && avatar.userId == _userId) continue;
+      final local = await store.avatarFor(avatar.userId);
+      if (avatar.avatarBase64.isEmpty) {
+        // A removed avatar should disappear from the cache too.
+        if (local != null && local.avatarBase64.isNotEmpty) {
+          await store.deleteAvatar(avatar.userId);
+          changed = true;
+        }
+        continue;
+      }
+      if (local == null ||
+          local.avatarBase64 != avatar.avatarBase64 ||
+          local.updatedAt != avatar.updatedAt) {
+        await store.upsertAvatar(avatar);
+        changed = true;
+      }
+    }
+    if (changed) await _reloadAvatars();
+  }
+
   Future<AssetAccount> addAssetAccount({
     required String name,
     required AssetKind kind,
@@ -747,7 +993,10 @@ class AppState extends ChangeNotifier {
   Future<void> signOut() async {
     await cloud?.signOut();
     _lastSyncedAt = null;
-    notifyListeners();
+      _databaseUsage = null;
+      _usageError = null;
+      _usageLoading = false;
+      notifyListeners();
   }
 
   // ------------------------------------------------------------------ sync
@@ -899,6 +1148,23 @@ class AppState extends ChangeNotifier {
         await c.upsertEntry(e);
         await store.markSynced(e.id);
       }
+      // 1b. Family targets and avatars are optional extras: when the cloud
+      // database has not been upgraded yet (table missing) the rest of the
+      // sync must keep working. Keep a hint in syncError for the user.
+      var featureError = false;
+      try {
+        await _syncFamilyBudgets(c, familyLedgers);
+      } catch (e) {
+        featureError = true;
+        _syncError = '家庭目标同步失败：请先在云端执行更新后的 supabase/schema.sql：$e';
+        debugPrint(_syncError);
+      }
+      // retry a pending avatar upload (changed while offline / signed out)
+      try {
+        await _pushDirtyAvatar(c);
+      } catch (e) {
+        debugPrint('Avatar upload retry: $e');
+      }
       // 2. pull family ledgers the user can see
       for (final ledger in _ledgers.where((l) => l.isFamily)) {
         final remote = await c.pullEntries(ledger.id);
@@ -914,6 +1180,16 @@ class AppState extends ChangeNotifier {
       }
       await _reloadEntries();
       await _reloadMembers();
+      await _reloadBudgets();
+      try {
+        await _pullAvatars(c);
+      } catch (e) {
+        // Profiles table may not exist yet on an older database.
+        debugPrint('Avatars: $e');
+        if (!featureError) {
+          _syncError = '头像同步失败：请先在云端执行更新后的 supabase/schema.sql：$e';
+        }
+      }
       if (_familyNotificationsEnabled && FamilyNotifications.isSupported) {
         await _notifyFamilyUpdates(
           beforeSnapshots,
@@ -924,6 +1200,8 @@ class AppState extends ChangeNotifier {
         );
       }
       _lastSyncedAt = DateTime.now();
+      // Best-effort capacity bar refresh; its failure never fails a sync.
+      unawaited(refreshDatabaseUsage());
     } catch (e) {
       _syncError = '$e';
     } finally {

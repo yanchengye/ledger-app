@@ -6,6 +6,7 @@ import '../../theme/app_theme.dart';
 import '../widgets/budget_dialog.dart';
 import '../widgets/category_icon.dart';
 import '../widgets/ledger_actions.dart';
+import '../widgets/user_avatar.dart';
 import 'add_entry_page.dart';
 import 'calendar_page.dart';
 import 'entries_page.dart';
@@ -91,7 +92,7 @@ class _HomePageState extends State<HomePage> {
       padding: const EdgeInsets.symmetric(horizontal: 18),
       child: Row(
         children: [
-          const _Avatar(),
+          _Avatar(base64: state.myAvatarBase64),
           const SizedBox(width: 11),
           Expanded(
             child: InkWell(
@@ -603,39 +604,67 @@ class _HomePageState extends State<HomePage> {
 
   // ---------------------------------------------------------------- budgets
   Widget _buildBudgets(AppState state) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: _BudgetCard(
-              title: state.isYearView
-                  ? '月度预算 · ${state.month.month}月'
-                  : '月度预算',
-              targetCents: state.monthBudgetCents,
-              spentCents: state.summary.expenseCents,
-              periodLabel: '本月',
-              onTap: () => _editBudget(state, isYearly: false),
-            ),
+    final shared = state.areBudgetsShared;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(22, 12, 22, 6),
+          child: Row(
+            children: [
+              Icon(
+                shared ? Icons.groups_rounded : Icons.flag_outlined,
+                size: 14,
+                color: shared ? AppColors.primaryDeep : AppColors.ink3,
+              ),
+              const SizedBox(width: 5),
+              Text(
+                shared ? '家庭共同目标 · 全家人共享同步' : '我的目标 · 仅本机',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                  color: shared ? AppColors.primaryDeep : AppColors.ink3,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 11),
-          Expanded(
-            child: _BudgetCard(
-              title: '年度预算',
-              targetCents: state.yearBudgetCents,
-              spentCents: state.yearExpenseCents,
-              periodLabel: '${state.month.year} 年',
-              onTap: () => _editBudget(state, isYearly: true),
-            ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 0),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _BudgetCard(
+                  title: state.isYearView
+                      ? '月度预算 · ${state.month.month}月'
+                      : '月度预算',
+                  targetCents: state.monthBudgetCents,
+                  spentCents: state.summary.expenseCents,
+                  periodLabel: '本月',
+                  onTap: () => _editBudget(state, isYearly: false),
+                ),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: _BudgetCard(
+                  title: '年度预算',
+                  targetCents: state.yearBudgetCents,
+                  spentCents: state.yearExpenseCents,
+                  periodLabel: '${state.month.year} 年',
+                  onTap: () => _editBudget(state, isYearly: true),
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
   Future<void> _editBudget(AppState state, {required bool isYearly}) async {
     final month = state.month;
+    final shared = state.areBudgetsShared;
     final result = await showBudgetDialog(
       context,
       title: isYearly
@@ -643,7 +672,9 @@ class _HomePageState extends State<HomePage> {
           : '${month.year} 年 ${month.month} 月预算',
       subtitle: isYearly
           ? '设置本年度在「${state.activeLedger?.name ?? '当前账本'}」的支出目标，按全年累计支出计算。'
-          : '设置本月在「${state.activeLedger?.name ?? '当前账本'}」的支出目标，按本月支出计算。',
+              '${shared ? '这是家庭共享目标，保存后所有家庭成员会同步看到。' : ''}'
+          : '设置本月在「${state.activeLedger?.name ?? '当前账本'}」的支出目标，按本月支出计算。'
+              '${shared ? '这是家庭共享目标，保存后所有家庭成员会同步看到。' : ''}',
       initialCents: isYearly ? state.yearBudgetCents : state.monthBudgetCents,
     );
     if (result == null || !mounted) return;
@@ -655,7 +686,9 @@ class _HomePageState extends State<HomePage> {
       }
       if (!mounted) return;
       _showSnack(
-        result.clear ? '已清除预算设置' : '预算已保存',
+        result.clear
+            ? (shared ? '已清除预算设置，并同步给家庭成员' : '已清除预算设置')
+            : (shared ? '预算已保存，并同步给家庭成员' : '预算已保存'),
       );
     } catch (e) {
       if (!mounted) return;
@@ -1211,7 +1244,47 @@ class _HomePageState extends State<HomePage> {
 // ---------------------------------------------------------------------------
 
 class _Avatar extends StatelessWidget {
-  const _Avatar();
+  const _Avatar({this.base64});
+
+  /// Base64 avatar of the signed-in user; null falls back to the gradient initial.
+  final String? base64;
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = avatarImageProvider(base64);
+    if (provider != null) {
+      return Container(
+        width: 42,
+        height: 42,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(color: const Color(0xCCFFFFFF), width: 2),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x2216A6A3),
+              blurRadius: 12,
+              offset: Offset(0, 5),
+            ),
+          ],
+        ),
+        child: ClipOval(
+          child: Image(
+            image: provider,
+            width: 38,
+            height: 38,
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            errorBuilder: (_, __, ___) => const _AvatarFallback(),
+          ),
+        ),
+      );
+    }
+    return const _AvatarFallback();
+  }
+}
+
+class _AvatarFallback extends StatelessWidget {
+  const _AvatarFallback();
 
   @override
   Widget build(BuildContext context) {
