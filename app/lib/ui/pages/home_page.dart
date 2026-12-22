@@ -3,7 +3,9 @@ import 'package:ledger_core/ledger_core.dart';
 
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
+import '../widgets/budget_dialog.dart';
 import '../widgets/category_icon.dart';
+import '../widgets/ledger_actions.dart';
 import 'add_entry_page.dart';
 
 /// 首页：账本切换、月份切换、收支总览、预算占位卡和按天分组的近期账单。
@@ -29,8 +31,9 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
-    final groups = _groupByDay(state.entries);
-    final hasEntries = state.ledgers.isNotEmpty && state.entries.isNotEmpty;
+    final groups = _groupByDay(state.homeEntries);
+    final hasEntries =
+        state.ledgers.isNotEmpty && state.homeEntries.isNotEmpty;
 
     return RefreshIndicator(
       color: AppColors.primary,
@@ -48,13 +51,15 @@ class _HomePageState extends State<HomePage> {
           _buildMonthRow(state),
           if (state.syncing || state.syncError != null) _buildSyncLine(state),
           _buildOverview(state),
-          _buildBudgets(),
+          _buildBudgets(state),
           Padding(
             padding: const EdgeInsets.fromLTRB(18, 2, 18, 0),
             child: SectionTitle(
-              title: '近期账单',
+              title: state.isYearView ? '本年账单' : '近期账单',
               action: '查看更多',
-              onAction: () => _showSnack('完整账单请到「统计」页查看'),
+              onAction: () => _showSnack(
+                state.isYearView ? '按年显示已展示全年账单' : '完整账单请到「统计」页查看',
+              ),
             ),
           ),
           if (!hasEntries)
@@ -168,7 +173,7 @@ class _HomePageState extends State<HomePage> {
   // ------------------------------------------------------------ search area
   Widget _buildSearchArea(AppState state) {
     final categories = <String>[];
-    for (final e in state.allMonthEntries) {
+    for (final e in state.homeAllEntries) {
       if (!categories.contains(e.category)) categories.add(e.category);
     }
 
@@ -261,8 +266,8 @@ class _HomePageState extends State<HomePage> {
         children: [
           _MonthChevron(
             icon: Icons.chevron_left_rounded,
-            tooltip: '上个月',
-            onTap: state.previousMonth,
+            tooltip: state.isYearView ? '上一年' : '上个月',
+            onTap: state.isYearView ? state.previousYear : state.previousMonth,
           ),
           const SizedBox(width: 2),
           Expanded(
@@ -273,7 +278,9 @@ class _HomePageState extends State<HomePage> {
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
                     child: Text(
-                      state.month.label,
+                      state.isYearView
+                          ? '${state.month.year}年'
+                          : state.month.label,
                       style: const TextStyle(
                         fontSize: 21,
                         fontWeight: FontWeight.w700,
@@ -289,25 +296,27 @@ class _HomePageState extends State<HomePage> {
           ),
           _MonthChevron(
             icon: Icons.chevron_right_rounded,
-            tooltip: '下个月',
-            onTap: state.nextMonth,
+            tooltip: state.isYearView ? '下一年' : '下个月',
+            onTap: state.isYearView ? state.nextYear : state.nextMonth,
           ),
           const SizedBox(width: 10),
-          const GlassPill(
-            padding: EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          GlassPill(
+            key: const ValueKey('home-view-mode'),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+            onTap: () => _showViewModeSheet(state),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  '按月显示',
-                  style: TextStyle(
+                  state.isYearView ? '按年显示' : '按月显示',
+                  style: const TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w500,
                     color: Color(0xFF392F26),
                   ),
                 ),
-                SizedBox(width: 2),
-                Icon(
+                const SizedBox(width: 2),
+                const Icon(
                   Icons.keyboard_arrow_down_rounded,
                   size: 15,
                   color: AppColors.ink2,
@@ -318,6 +327,70 @@ class _HomePageState extends State<HomePage> {
         ],
       ),
     );
+  }
+
+  /// 点击「按月显示 / 按年显示」后选择首页的统计区间。
+  Future<void> _showViewModeSheet(AppState state) async {
+    final selected = await _showSheet<HomeViewMode>((sheetContext) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const _SheetGrabber(),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 10, 20, 6),
+            child: Text(
+              '显示方式',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: AppColors.ink,
+              ),
+            ),
+          ),
+          for (final option in const [
+            (
+              mode: HomeViewMode.month,
+              title: '按月显示',
+              subtitle: '只统计所选月份的收支和账单',
+            ),
+            (
+              mode: HomeViewMode.year,
+              title: '按年显示',
+              subtitle: '汇总所选年份全年的收支和账单',
+            ),
+          ])
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: _SheetAction(
+                icon: option.mode == HomeViewMode.month
+                    ? Icons.calendar_view_month_rounded
+                    : Icons.calendar_month_rounded,
+                label: option.title,
+                subtitle: option.subtitle,
+                trailing: option.mode == state.homeViewMode
+                    ? const Icon(
+                        Icons.check_circle_rounded,
+                        size: 20,
+                        color: AppColors.primary,
+                      )
+                    : null,
+                onTap: () => Navigator.of(sheetContext).pop(option.mode),
+              ),
+            ),
+          const SizedBox(height: 8),
+        ],
+      );
+    });
+    if (selected == null || !mounted) return;
+    if (selected != state.homeViewMode) {
+      _resetSearchUI();
+      await state.setHomeViewMode(selected);
+      if (!mounted) return;
+      _showSnack(
+        selected == HomeViewMode.year ? '已切换为按年显示' : '已切换为按月显示',
+      );
+    }
   }
 
   Widget _buildSyncLine(AppState state) {
@@ -375,8 +448,10 @@ class _HomePageState extends State<HomePage> {
 
   // --------------------------------------------------------------- overview
   Widget _buildOverview(AppState state) {
-    final summary = state.summary;
-    final sparkValues = _dailyExpense(state.allMonthEntries, state.month);
+    final summary = state.homeSummary;
+    final sparkValues = state.isYearView
+        ? _monthlyExpense(state.homeAllEntries, state.month.year)
+        : _dailyExpense(state.homeAllEntries, state.month);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(18, 14, 18, 0),
@@ -386,9 +461,9 @@ class _HomePageState extends State<HomePage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Row(
+            Row(
               children: [
-                Text(
+                const Text(
                   '收支总览',
                   style: TextStyle(
                     fontSize: 13,
@@ -396,17 +471,17 @@ class _HomePageState extends State<HomePage> {
                     color: AppColors.ink2,
                   ),
                 ),
-                Spacer(),
+                const Spacer(),
                 Text(
-                  '收支日历 ›',
-                  style: TextStyle(fontSize: 12, color: AppColors.ink3),
+                  state.isYearView ? '${state.month.year} 年' : '收支日历 ›',
+                  style: const TextStyle(fontSize: 12, color: AppColors.ink3),
                 ),
               ],
             ),
             const SizedBox(height: 10),
-            const Text(
-              '本月支出',
-              style: TextStyle(fontSize: 11.5, color: AppColors.ink3),
+            Text(
+              state.isYearView ? '本年支出' : '本月支出',
+              style: const TextStyle(fontSize: 11.5, color: AppColors.ink3),
             ),
             const SizedBox(height: 1),
             Row(
@@ -480,6 +555,18 @@ class _HomePageState extends State<HomePage> {
     return values;
   }
 
+  /// 按年显示时总览趋势线改为 12 个月的支出汇总。
+  List<double> _monthlyExpense(List<LedgerEntry> entries, int year) {
+    final values = List<double>.filled(12, 0);
+    for (final e in entries) {
+      if (e.type != EntryType.expense) continue;
+      final dt = DateTime.fromMillisecondsSinceEpoch(e.occurredAt);
+      if (dt.year != year) continue;
+      values[dt.month - 1] += e.amountCents.toDouble();
+    }
+    return values;
+  }
+
   /// 用 formatSignedCents 的格式，把正负号放到 ¥ 前面：+¥7,713.60 / −¥12.00。
   String _signedMoney(int cents) {
     final body = formatSignedCents(cents);
@@ -489,7 +576,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   // ---------------------------------------------------------------- budgets
-  Widget _buildBudgets() {
+  Widget _buildBudgets(AppState state) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(18, 12, 18, 0),
       child: Row(
@@ -497,15 +584,23 @@ class _HomePageState extends State<HomePage> {
         children: [
           Expanded(
             child: _BudgetCard(
-              title: '月度预算',
-              onTap: () => _showSnack('预算功能在下一版'),
+              title: state.isYearView
+                  ? '月度预算 · ${state.month.month}月'
+                  : '月度预算',
+              targetCents: state.monthBudgetCents,
+              spentCents: state.summary.expenseCents,
+              periodLabel: '本月',
+              onTap: () => _editBudget(state, isYearly: false),
             ),
           ),
           const SizedBox(width: 11),
           Expanded(
             child: _BudgetCard(
               title: '年度预算',
-              onTap: () => _showSnack('预算功能在下一版'),
+              targetCents: state.yearBudgetCents,
+              spentCents: state.yearExpenseCents,
+              periodLabel: '${state.month.year} 年',
+              onTap: () => _editBudget(state, isYearly: true),
             ),
           ),
         ],
@@ -513,9 +608,38 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  Future<void> _editBudget(AppState state, {required bool isYearly}) async {
+    final month = state.month;
+    final result = await showBudgetDialog(
+      context,
+      title: isYearly
+          ? '${month.year} 年年度预算'
+          : '${month.year} 年 ${month.month} 月预算',
+      subtitle: isYearly
+          ? '设置本年度在「${state.activeLedger?.name ?? '当前账本'}」的支出目标，按全年累计支出计算。'
+          : '设置本月在「${state.activeLedger?.name ?? '当前账本'}」的支出目标，按本月支出计算。',
+      initialCents: isYearly ? state.yearBudgetCents : state.monthBudgetCents,
+    );
+    if (result == null || !mounted) return;
+    try {
+      if (isYearly) {
+        await state.setYearBudget(result.clear ? null : result.cents);
+      } else {
+        await state.setMonthBudget(result.clear ? null : result.cents);
+      }
+      if (!mounted) return;
+      _showSnack(
+        result.clear ? '已清除预算设置' : '预算已保存',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      _showSnack('保存失败：$e');
+    }
+  }
+
   // ------------------------------------------------------------ empty state
   Widget _buildEmpty(AppState state) {
-    final filtered = state.allMonthEntries.isNotEmpty;
+    final filtered = state.homeAllEntries.isNotEmpty;
     return Padding(
       padding: const EdgeInsets.fromLTRB(18, 8, 18, 0),
       child: GlassCard(
@@ -530,7 +654,11 @@ class _HomePageState extends State<HomePage> {
             ),
             const SizedBox(height: 10),
             Text(
-              filtered ? '没有符合筛选条件的账单' : '还没有记账，点下方 ＋ 记第一笔',
+              filtered
+                  ? '没有符合筛选条件的账单'
+                  : (state.isYearView
+                        ? '${state.month.year} 年还没有记账，点下方 ＋ 记第一笔'
+                        : '还没有记账，点下方 ＋ 记第一笔'),
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 13.5, color: AppColors.ink2),
             ),
@@ -729,6 +857,21 @@ class _HomePageState extends State<HomePage> {
                           _LedgerTile(
                             ledger: ledger,
                             selected: ledger.id == state.activeLedger?.id,
+                            canDelete: state.canDeleteLedger(ledger),
+                            onDelete: state.canDeleteLedger(ledger)
+                                ? () async {
+                                    Navigator.of(sheetContext).pop();
+                                    final deleted = await confirmAndDeleteLedger(
+                                      context,
+                                      state,
+                                      ledger,
+                                    );
+                                    if (deleted && mounted) {
+                                      _resetSearchUI();
+                                      _refresh(state);
+                                    }
+                                  }
+                                : null,
                             onTap: () {
                               Navigator.of(sheetContext).pop();
                               // 切换账本时 AppState 会清空搜索条件，这里同步收起搜索行。
@@ -741,31 +884,30 @@ class _HomePageState extends State<HomePage> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 6, 18, 14),
-              child: Material(
-                color: AppColors.primary.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(16),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(16),
-                  onTap: () {
-                    Navigator.of(sheetContext).pop();
-                    _showCreateFamilyDialog(state);
-                  },
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 13),
-                    child: Center(
-                      child: Text(
-                        '＋ 新建家庭账本',
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.primaryDeep,
-                        ),
-                      ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _CreateLedgerButton(
+                      label: '＋ 个人账本',
+                      onTap: () {
+                        Navigator.of(sheetContext).pop();
+                        _createPersonalLedger(state);
+                      },
                     ),
                   ),
-                ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _CreateLedgerButton(
+                      label: '＋ 家庭账本',
+                      onTap: () {
+                        Navigator.of(sheetContext).pop();
+                        _showCreateFamilyDialog(state);
+                      },
+                    ),
+                  ),
+                ],
               ),
-            ),
+              ),
           ],
         ),
       );
@@ -835,6 +977,29 @@ class _HomePageState extends State<HomePage> {
       if (!mounted) return;
       _resetSearchUI();
       _showSnack('已创建家庭账本「$trimmed」');
+    } catch (e) {
+      if (!mounted) return;
+      _showSnack(_friendlyError(e));
+    }
+  }
+
+  Future<void> _createPersonalLedger(AppState state) async {
+    final name = await showDialog<String>(
+      context: context,
+      builder: (_) => const _TextPromptDialog(
+        title: '新建个人账本',
+        message: '个人账本只保存在这台设备上，只有自己可见。',
+        hintText: '例如：旅行基金',
+        confirmLabel: '创建',
+      ),
+    );
+    final trimmed = name?.trim() ?? '';
+    if (trimmed.isEmpty) return;
+    try {
+      await state.createPersonal(trimmed);
+      if (!mounted) return;
+      _resetSearchUI();
+      _showSnack('已创建个人账本「$trimmed」');
     } catch (e) {
       if (!mounted) return;
       _showSnack(_friendlyError(e));
@@ -1131,13 +1296,39 @@ class _SummaryFoot extends StatelessWidget {
 }
 
 class _BudgetCard extends StatelessWidget {
-  const _BudgetCard({required this.title, required this.onTap});
+  const _BudgetCard({
+    required this.title,
+    required this.targetCents,
+    required this.spentCents,
+    required this.periodLabel,
+    required this.onTap,
+  });
 
   final String title;
+  final int? targetCents;
+  final int spentCents;
+  final String periodLabel;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final target = targetCents;
+    final hasTarget = target != null && target > 0;
+    var progress = 0.0;
+    var over = false;
+    var remaining = 0;
+    String hint;
+    if (!hasTarget) {
+      hint = '点击卡片设置预算';
+    } else {
+      progress = spentCents / target;
+      over = spentCents > target;
+      remaining = target - spentCents;
+      hint = over
+          ? '已超出 ¥${formatCents(-remaining)}'
+          : '剩余 ¥${formatCents(remaining)}';
+    }
+    final barColor = over ? AppColors.expense : AppColors.primary;
     return GlassCard(
       radius: 22,
       padding: const EdgeInsets.fromLTRB(15, 14, 15, 14),
@@ -1145,34 +1336,86 @@ class _BudgetCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-              color: AppColors.ink2,
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.ink2,
+                  ),
+                ),
+              ),
+              Icon(
+                Icons.edit_rounded,
+                size: 13,
+                color: hasTarget ? AppColors.ink3 : AppColors.ink3,
+              ),
+            ],
           ),
           const SizedBox(height: 6),
-          const Text(
-            '未设置',
+          if (!hasTarget)
+            const Text(
+              '未设置',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: AppColors.ink,
+              ),
+            )
+          else
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                '¥${formatCents(spentCents)}',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: over ? AppColors.expense : AppColors.ink,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          if (hasTarget) ...[
+            const SizedBox(height: 1),
+            Text(
+              '/ ¥${formatCents(target)}  ·  ${(progress * 100).round()}%',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 10.5,
+                color: AppColors.ink3,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+          const SizedBox(height: 3),
+          Text(
+            hint,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-              color: AppColors.ink,
+              fontSize: 11,
+              color: over ? AppColors.expense : AppColors.ink3,
             ),
           ),
-          const SizedBox(height: 3),
-          const Text(
-            '点击卡片设置预算',
-            style: TextStyle(fontSize: 11, color: AppColors.ink3),
-          ),
           const SizedBox(height: 12),
-          Container(
+          ClipRRect(
+            borderRadius: BorderRadius.circular(2),
+            child: SizedBox(
             height: 4,
-            decoration: BoxDecoration(
-              color: const Color(0x14463728),
-              borderRadius: BorderRadius.circular(2),
+              child: Stack(
+                children: [
+                  Container(color: const Color(0x14463728)),
+                  FractionallySizedBox(
+                    widthFactor: (progress.clamp(0.0, 1.0)).toDouble(),
+                    child: Container(color: barColor),
+                  ),
+                ],
+              ),
             ),
           ),
         ],
@@ -1355,12 +1598,16 @@ class _SheetAction extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.color = AppColors.ink,
+    this.subtitle,
+    this.trailing,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
   final Color color;
+  final String? subtitle;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -1373,14 +1620,32 @@ class _SheetAction extends StatelessWidget {
           children: [
             Icon(icon, size: 20, color: color),
             const SizedBox(width: 10),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 14.5,
-                fontWeight: FontWeight.w500,
-                color: color,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w500,
+                      color: color,
+                    ),
+                  ),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle!,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.ink3,
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
+            if (trailing != null) trailing!,
           ],
         ),
       ),
@@ -1393,11 +1658,15 @@ class _LedgerTile extends StatelessWidget {
     required this.ledger,
     required this.selected,
     required this.onTap,
+    this.canDelete = false,
+    this.onDelete,
   });
 
   final Ledger ledger;
   final bool selected;
   final VoidCallback onTap;
+  final bool canDelete;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -1464,7 +1733,56 @@ class _LedgerTile extends StatelessWidget {
                     size: 20,
                     color: AppColors.primary,
                   ),
+                if (canDelete && onDelete != null) ...[
+                  const SizedBox(width: 4),
+                  IconButton(
+                    tooltip: ledger.isFamily ? '删除或退出家庭账本' : '删除账本',
+                    visualDensity: VisualDensity.compact,
+                    iconSize: 19,
+                    color: AppColors.ink3,
+                    onPressed: onDelete,
+                    icon: Icon(
+                      ledger.isFamily
+                          ? Icons.logout_rounded
+                          : Icons.delete_outline_rounded,
+                    ),
+                  ),
+                ],
               ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CreateLedgerButton extends StatelessWidget {
+  const _CreateLedgerButton({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.primary.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 13),
+          child: Center(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: AppColors.primaryDeep,
+              ),
             ),
           ),
         ),

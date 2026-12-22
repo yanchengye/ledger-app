@@ -3,6 +3,7 @@ import 'dart:io' show Platform;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:ledger_core/ledger_core.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart' show databaseFactory, getDatabasesPath;
@@ -58,6 +59,13 @@ class LedgerApp extends StatelessWidget {
         title: '爱记账',
         debugShowCheckedModeBanner: false,
         theme: AppTheme.light(),
+        locale: const Locale('zh', 'CN'),
+        supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
+        localizationsDelegates: const [
+          GlobalMaterialLocalizations.delegate,
+          GlobalWidgetsLocalizations.delegate,
+          GlobalCupertinoLocalizations.delegate,
+        ],
         home: const AppShell(),
       ),
     );

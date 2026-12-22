@@ -1,9 +1,10 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ledger_core/ledger_core.dart';
 
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
+import '../widgets/ledger_actions.dart';
 import 'auth_page.dart';
 
 /// 家庭共享 · 底部导航第 4 屏。
@@ -319,6 +320,10 @@ class _FamilyPageState extends State<FamilyPage> {
   // ---------------------------------------------------------------- 顶部菜单
   void _openMenu() {
     final state = AppScope.read(context);
+    final ledger = state.activeLedger;
+    final canDeleteCurrent =
+        ledger != null && ledger.isFamily && state.canDeleteLedger(ledger);
+    final isFamilyOwner = ledger != null && state.permissions.canManageFamily(ledger);
     showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
@@ -377,6 +382,33 @@ class _FamilyPageState extends State<FamilyPage> {
                       _joinFamily();
                     },
                   ),
+                  if (canDeleteCurrent) ...[
+                    const Divider(height: 8),
+                    _MenuItem(
+                      icon: isFamilyOwner
+                          ? Icons.delete_outline_rounded
+                          : Icons.logout_rounded,
+                      title: isFamilyOwner ? '删除家庭账本' : '退出家庭账本',
+                      subtitle: isFamilyOwner
+                          ? '解散家庭并删除全部家庭账单（不可恢复）'
+                          : '退出后无法再查看这个家庭账本',
+                      destructive: true,
+                      onTap: () async {
+                        Navigator.of(sheetContext).pop();
+                        final l = ledger;
+                        final deleted = await confirmAndDeleteLedger(
+                          context,
+                          state,
+                          l,
+                        );
+                        if (deleted && mounted) {
+                          await state.setActiveLedger(
+                            state.activeLedger?.id ?? '',
+                          );
+                        }
+                      },
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -577,49 +609,18 @@ class _FamilyPageState extends State<FamilyPage> {
     }
 
     if (action == 'leave') {
-      final canLeave = state.permissions.canLeaveFamily(ledger);
-      if (!canLeave) {
+      if (state.permissions.canManageFamily(ledger)) {
+        _snack('账主可以在右上角菜单中删除（解散）家庭账本');
+        return;
+      }
+      if (!state.canDeleteLedger(ledger)) {
         final isOwner =
             ledger.familyId != null &&
             state.permissions.isOwner(ledger.familyId!);
         _snack(isOwner ? '账主需先处理成员或解散家庭' : '你不是这个家庭的成员，无法退出');
         return;
       }
-
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          backgroundColor: const Color(0xFFFBF6F0),
-          surfaceTintColor: Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
-          ),
-          title: const Text('退出家庭'),
-          content: Text(
-            '退出后你将无法再查看「${ledger.name}」的账目，你在家庭账本里的记录也会从这台设备上移除。确定退出吗？',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('取消'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              style: TextButton.styleFrom(foregroundColor: AppColors.expense),
-              child: const Text('退出'),
-            ),
-          ],
-        ),
-      );
-      if (confirmed != true || !mounted) return;
-      try {
-        await AppScope.read(context).leaveFamily();
-        if (!mounted) return;
-        _snack('已退出家庭账本');
-      } catch (e) {
-        if (!mounted) return;
-        _snack('$e');
-      }
+      await confirmAndDeleteLedger(context, state, ledger);
     }
   }
 
@@ -1024,12 +1025,14 @@ class _MenuItem extends StatelessWidget {
     required this.title,
     this.subtitle,
     required this.onTap,
+    this.destructive = false,
   });
 
   final IconData icon;
   final String title;
   final String? subtitle;
   final VoidCallback onTap;
+  final bool destructive;
 
   @override
   Widget build(BuildContext context) {
@@ -1044,10 +1047,15 @@ class _MenuItem extends StatelessWidget {
               width: 38,
               height: 38,
               decoration: BoxDecoration(
-                color: AppColors.primary.withValues(alpha: 0.1),
+                color: (destructive ? AppColors.expense : AppColors.primary)
+                    .withValues(alpha: 0.1),
                 shape: BoxShape.circle,
               ),
-              child: Icon(icon, size: 19, color: AppColors.primaryDeep),
+              child: Icon(
+                icon,
+                size: 19,
+                color: destructive ? AppColors.expense : AppColors.primaryDeep,
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -1056,10 +1064,10 @@ class _MenuItem extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 13.5,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.ink,
+                      color: destructive ? AppColors.expense : AppColors.ink,
                     ),
                   ),
                   if (subtitle != null) ...[

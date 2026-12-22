@@ -21,6 +21,9 @@ class LedgerStore {
       options: OpenDatabaseOptions(
         version: kSchemaVersion,
         onCreate: (db, version) => createSchema(db),
+        onUpgrade: (db, oldVersion, newVersion) async {
+          if (oldVersion < 2) await createBudgetsTable(db);
+        },
       ),
     );
     final store = LedgerStore(db);
@@ -31,20 +34,27 @@ class LedgerStore {
   /// Creates the personal ledger on first launch.
   Future<void> _ensureSeed() async {
     if (await getMeta('seeded') == '1') return;
+    final ledger = await createPersonalLedger(ownerId: 'local');
+    await setMeta('active_ledger', ledger.id);
+    await setMeta('seeded', '1');
+  }
+
+  Future<Ledger> createPersonalLedger({
+    required String ownerId,
+    String name = '我的账本',
+  }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     final id = newId();
-    await db.insert('ledgers', {
-      'id': id,
-      'kind': 'personal',
-      'name': '我的账本',
-      'owner_id': 'local',
-      'family_id': null,
-      'created_at': now,
-      'updated_at': now,
-      'deleted_at': null,
-    });
-    await setMeta('active_ledger', id);
-    await setMeta('seeded', '1');
+    final ledger = Ledger(
+      id: id,
+      kind: 'personal',
+      name: name.trim().isEmpty ? '我的账本' : name.trim(),
+      ownerId: ownerId,
+      createdAt: now,
+      updatedAt: now,
+    );
+    await db.insert('ledgers', ledger.toMap());
+    return ledger;
   }
 
   // ---------------------------------------------------------------- meta
@@ -126,10 +136,80 @@ class LedgerStore {
   }
 
   Future<void> deleteLedger(String id) async {
-    // The personal ledger is never deleted; only family ledgers can be left.
+    // Local soft delete. Callers are responsible for permission checks and
+    // for leaving / closing a family on the server first.
     final now = DateTime.now().millisecondsSinceEpoch;
     await db.update('ledgers', {'deleted_at': now, 'updated_at': now},
         where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// Permanently removes all local data of a ledger (entries, budgets,
+  /// memberships and invite cache) and marks the ledger row itself deleted.
+  /// Used when the user deletes a ledger from this device.
+  Future<void> purgeLedger(String id) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await db.transaction((txn) async {
+      await txn.delete('entries', where: 'ledger_id = ?', whereArgs: [id]);
+      await txn.delete('budgets', where: 'ledger_id = ?', whereArgs: [id]);
+      await txn.delete('family_members',
+          where: 'family_id = ?', whereArgs: [id]);
+      await txn.delete('invite_codes',
+          where: 'family_id = ?', whereArgs: [id]);
+      await txn.update('ledgers', {'deleted_at': now, 'updated_at': now},
+          where: 'id = ?', whereArgs: [id]);
+    });
+  }
+
+  // ---------------------------------------------------------------- budgets
+  // A target is stored per ledger and period: period is 'month' with a
+  // `YYYY-MM` key, or 'year' with a `YYYY` key.
+  Future<int?> budgetTarget({
+    required String ledgerId,
+    required String period,
+    required String periodKey,
+  }) async {
+    final rows = await db.query(
+      'budgets',
+      columns: ['amount_cents'],
+      where: 'ledger_id = ? AND period = ? AND period_key = ?',
+      whereArgs: [ledgerId, period, periodKey],
+    );
+    if (rows.isEmpty) return null;
+    return (rows.first['amount_cents'] as num).toInt();
+  }
+
+  Future<void> setBudgetTarget({
+    required String ledgerId,
+    required String period,
+    required String periodKey,
+    required int amountCents,
+  }) async {
+    if (amountCents <= 0) {
+      throw ArgumentError.value(amountCents, 'amountCents', 'must be > 0');
+    }
+    await db.insert(
+      'budgets',
+      {
+        'ledger_id': ledgerId,
+        'period': period,
+        'period_key': periodKey,
+        'amount_cents': amountCents,
+        'updated_at': DateTime.now().millisecondsSinceEpoch,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> clearBudgetTarget({
+    required String ledgerId,
+    required String period,
+    required String periodKey,
+  }) async {
+    await db.delete(
+      'budgets',
+      where: 'ledger_id = ? AND period = ? AND period_key = ?',
+      whereArgs: [ledgerId, period, periodKey],
+    );
   }
 
   // -------------------------------------------------------------- entries
@@ -247,6 +327,36 @@ class LedgerStore {
   Future<void> removeMember(String familyId, String userId) async {
     await db.delete('family_members',
         where: 'family_id = ? AND user_id = ?', whereArgs: [familyId, userId]);
+  }
+
+  /// Updates the cached display name of one user in every family and returns
+  /// the updated membership rows so callers can push the change to the server.
+  Future<List<FamilyMember>> updateMemberDisplayName(
+    String userId,
+    String displayName,
+  ) async {
+    final rows = await db.query(
+      'family_members',
+      where: 'user_id = ?',
+      whereArgs: [userId],
+    );
+    final updated = [
+      for (final row in rows)
+        FamilyMember(
+          familyId: row['family_id'] as String,
+          userId: userId,
+          displayName: displayName,
+          role: (row['role'] as String?) ?? 'member',
+          joinedAt: (row['joined_at'] as num?)?.toInt() ?? 0,
+        ),
+    ];
+    await db.update(
+      'family_members',
+      {'display_name': displayName},
+      where: 'user_id = ?',
+      whereArgs: [userId],
+    );
+    return updated;
   }
 
   // ---------------------------------------------------------- invite codes

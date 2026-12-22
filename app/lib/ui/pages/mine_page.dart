@@ -3,6 +3,7 @@ import 'package:ledger_core/ledger_core.dart';
 
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
+import '../widgets/ledger_actions.dart';
 import 'auth_page.dart';
 
 /// Bottom-tab page: profile, ledger switcher, sync status and about info.
@@ -29,6 +30,33 @@ class _MinePageState extends State<MinePage> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text('已切换到 ${ledger.name}')));
+  }
+
+  Future<void> _deleteLedger(Ledger ledger) async {
+    final state = AppScope.read(context);
+    await confirmAndDeleteLedger(context, state, ledger);
+  }
+
+  Future<void> _editNickname(AppState state) async {
+    final name = await showDialog<String>(
+      context: context,
+      builder: (_) => _NicknameDialog(initialName: state.displayName),
+    );
+    if (name == null || !mounted) return;
+    final trimmed = name.trim();
+    if (trimmed.isEmpty || trimmed == state.displayName) return;
+    try {
+      await state.updateDisplayName(trimmed);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(const SnackBar(content: Text('昵称已更新')));
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('保存失败：${friendlyError(e)}')));
+    }
   }
 
   Future<void> _confirmSignOut() async {
@@ -105,9 +133,10 @@ class _MinePageState extends State<MinePage> {
           state: state,
           onLogin: _openAuth,
           onSignOut: _confirmSignOut,
+          onEditName: () => _editNickname(state),
         ),
         const SectionTitle(title: '账本'),
-        _LedgerCard(state: state, onTapLedger: _switchLedger),
+        _LedgerCard(state: state, onTapLedger: _switchLedger, onDelete: _deleteLedger),
         const SectionTitle(title: '数据与同步'),
         _SyncCard(state: state, busy: _syncBusy, onSync: _sync),
         const SectionTitle(title: '关于'),
@@ -124,11 +153,13 @@ class _ProfileCard extends StatelessWidget {
     required this.state,
     required this.onLogin,
     required this.onSignOut,
+    required this.onEditName,
   });
 
   final AppState state;
   final VoidCallback onLogin;
   final VoidCallback onSignOut;
+  final VoidCallback onEditName;
 
   @override
   Widget build(BuildContext context) {
@@ -147,14 +178,35 @@ class _ProfileCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      state.displayName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.ink,
+                    InkWell(
+                      key: const ValueKey('edit-nickname'),
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: onEditName,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 1),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                state.displayName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.ink,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            const Icon(
+                              Icons.edit_outlined,
+                              size: 15,
+                              color: AppColors.ink3,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                     const SizedBox(height: 4),
@@ -270,10 +322,15 @@ class _ProfileAvatar extends StatelessWidget {
 // ---------------------------------------------------------------- ledgers
 
 class _LedgerCard extends StatelessWidget {
-  const _LedgerCard({required this.state, required this.onTapLedger});
+  const _LedgerCard({
+    required this.state,
+    required this.onTapLedger,
+    required this.onDelete,
+  });
 
   final AppState state;
   final ValueChanged<Ledger> onTapLedger;
+  final ValueChanged<Ledger> onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -307,6 +364,8 @@ class _LedgerCard extends StatelessWidget {
                         ? state.members.length
                         : null,
                     onTap: () => onTapLedger(ledgers[i]),
+                    canDelete: state.canDeleteLedger(ledgers[i]),
+                    onDelete: () => onDelete(ledgers[i]),
                   ),
                 ],
               ],
@@ -321,6 +380,8 @@ class _LedgerTile extends StatelessWidget {
     required this.active,
     required this.memberCount,
     required this.onTap,
+    this.canDelete = false,
+    this.onDelete,
   });
 
   final Ledger ledger;
@@ -329,6 +390,8 @@ class _LedgerTile extends StatelessWidget {
   /// Only known for the currently active family ledger; null otherwise.
   final int? memberCount;
   final VoidCallback onTap;
+  final bool canDelete;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -404,11 +467,24 @@ class _LedgerTile extends StatelessWidget {
                   size: 20,
                   color: AppColors.primary,
                 )
-              else
+              else if (!canDelete)
                 const Icon(
                   Icons.chevron_right,
                   size: 20,
                   color: AppColors.ink3,
+                ),
+              if (canDelete && onDelete != null)
+                IconButton(
+                  tooltip: ledger.isFamily ? '删除或退出家庭账本' : '删除账本',
+                  visualDensity: VisualDensity.compact,
+                  iconSize: 19,
+                  color: AppColors.ink3,
+                  onPressed: onDelete,
+                  icon: Icon(
+                    ledger.isFamily
+                        ? Icons.logout_rounded
+                        : Icons.delete_outline_rounded,
+                  ),
                 ),
             ],
           ),
@@ -661,4 +737,85 @@ String _initialOf(String name) {
   final trimmed = name.trim();
   if (trimmed.isEmpty) return '';
   return String.fromCharCode(trimmed.runes.first).toUpperCase();
+}
+
+/// 编辑昵称：本地模式与云端登录后都可修改。云端登录时同时更新
+/// Supabase 用户元数据和家庭成员列表里的显示名。
+class _NicknameDialog extends StatefulWidget {
+  const _NicknameDialog({required this.initialName});
+
+  final String initialName;
+
+  @override
+  State<_NicknameDialog> createState() => _NicknameDialogState();
+}
+
+class _NicknameDialogState extends State<_NicknameDialog> {
+  late final TextEditingController _controller;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialName);
+    _controller.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: _controller.text.length,
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final name = _controller.text.trim();
+    if (name.isEmpty) {
+      setState(() => _error = '请输入昵称');
+      return;
+    }
+    if (name.length > 20) {
+      setState(() => _error = '昵称最多 20 个字');
+      return;
+    }
+    Navigator.of(context).pop(name);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: const Color(0xFFFBF6F0),
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      title: const Text(
+        '编辑昵称',
+        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.ink),
+      ),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        maxLength: 20,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => _submit(),
+        onChanged: (_) {
+          if (_error != null) setState(() => _error = null);
+        },
+        decoration: InputDecoration(
+          hintText: '家人怎么称呼你',
+          errorText: _error,
+          prefixIcon: const Icon(Icons.badge_outlined, size: 18),
+          counterText: '',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('保存')),
+      ],
+    );
+  }
 }

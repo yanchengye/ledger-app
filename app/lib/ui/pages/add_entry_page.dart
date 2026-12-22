@@ -132,6 +132,7 @@ class _AddEntryPageState extends State<AddEntryPage> {
     if (initial.isAfter(last)) initial = last;
     final picked = await showDatePicker(
       context: context,
+      locale: const Locale('zh', 'CN'),
       initialDate: initial,
       firstDate: first,
       lastDate: last,

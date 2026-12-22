@@ -141,6 +141,13 @@ create policy "ledgers_update" on public.ledgers
     or public.is_family_owner(family_id)
   );
 
+-- Only the owner may permanently delete the ledger row. Entries, members
+-- and invites reference ledgers with ON DELETE CASCADE, so dissolving a
+-- family removes all of its child rows in one statement.
+drop policy if exists "ledgers_delete" on public.ledgers;
+create policy "ledgers_delete" on public.ledgers
+  for delete using (owner_id = auth.uid());
+
 -- ---------------------------------------------------- RLS: family_members
 alter table public.family_members enable row level security;
 

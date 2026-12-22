@@ -134,6 +134,16 @@ class SupabaseCloudSync implements CloudSync {
     }
   }
 
+  @override
+  Future<void> updateDisplayName(String displayName) async {
+    _requireUser();
+    final response = await _client.auth.updateUser(
+      UserAttributes(data: {'display_name': displayName}),
+    );
+    if (response.user == null) throw CloudException('昵称保存失败，请稍后重试');
+    await _persistSession();
+  }
+
   // ------------------------------------------------------------- mapping
   static Map<String, dynamic> _entryToRow(LedgerEntry e) => {
         'id': e.id,
@@ -264,6 +274,22 @@ class SupabaseCloudSync implements CloudSync {
   }
 
   @override
+  Future<void> updateMemberDisplayName(
+    String familyId,
+    String userId,
+    String displayName,
+  ) async {
+    _requireUser();
+    // A plain member cannot INSERT via upsert (the insert policy only allows
+    // the owner's bootstrap row), but the update policy allows user_id = uid.
+    await _client
+        .from('family_members')
+        .update({'display_name': displayName})
+        .eq('family_id', familyId)
+        .eq('user_id', userId);
+  }
+
+  @override
   Future<void> createFamilyRemote(Ledger ledger, FamilyMember owner) async {
     _requireUser();
     await upsertLedger(ledger);
@@ -315,6 +341,25 @@ class SupabaseCloudSync implements CloudSync {
     final uid = _client.auth.currentUser?.id;
     if (uid == null) throw CloudException('请先登录');
     await removeMember(familyId, uid);
+  }
+
+  @override
+  Future<void> deleteFamily(String familyId) async {
+    _requireUser();
+    // RLS only allows the owner to delete the ledger row. Child rows (entries,
+    // members, invites) reference ledgers with ON DELETE CASCADE. Ask for the
+    // deleted rows back so a policy that silently removes nothing is detected
+    // instead of pretending the family was dissolved.
+    final removed = await _client
+        .from('ledgers')
+        .delete()
+        .eq('id', familyId)
+        .select('id');
+    if ((removed as List).isEmpty) {
+      throw CloudException(
+        '云端删除失败：可能没有权限，或数据库尚未更新 ledgers 的删除策略',
+      );
+    }
   }
 
   void _requireUser() {

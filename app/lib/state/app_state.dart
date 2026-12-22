@@ -5,6 +5,11 @@ import 'package:ledger_core/ledger_core.dart';
 
 import '../sync/cloud_sync.dart';
 
+/// How the home page aggregates and lists entries: by the selected month or
+/// by the whole calendar year of that month. Other pages (统计/家庭) always use
+/// the monthly figures.
+enum HomeViewMode { month, year }
+
 /// Central app state: local SQLite is the source of truth for what is shown.
 /// The cloud is optional; when signed in, family ledgers sync through it.
 class AppState extends ChangeNotifier {
@@ -58,6 +63,40 @@ class AppState extends ChangeNotifier {
   DateTime? _lastSyncedAt;
   DateTime? get lastSyncedAt => _lastSyncedAt;
 
+  // Budget targets of the active ledger for the selected month / year. The
+  // local SQLite store is the source of truth; budgets are per device and per
+  // ledger and are not uploaded to the shared family ledger.
+  int? _monthBudgetCents;
+  int? _yearBudgetCents;
+  int? get monthBudgetCents => _monthBudgetCents;
+  int? get yearBudgetCents => _yearBudgetCents;
+
+  /// Total expense (cents) of the selected year for the active ledger.
+  int _yearExpenseCents = 0;
+  int get yearExpenseCents => _yearExpenseCents;
+
+  // --------------------------------------------------------- home view data
+  HomeViewMode _homeViewMode = HomeViewMode.month;
+  HomeViewMode get homeViewMode => _homeViewMode;
+  bool get isYearView => _homeViewMode == HomeViewMode.year;
+
+  List<LedgerEntry> _homeEntries = const [];
+  List<LedgerEntry> _homeAllEntries = const [];
+  PeriodSummary _homeSummary = PeriodSummary.zero;
+
+  /// Entries of the home page's current range (month or year), after search
+  /// and category filters.
+  List<LedgerEntry> get homeEntries => _homeEntries;
+
+  /// Unfiltered entries of the home page's current range; used by the
+  /// overview sparkline, category chips and the empty-state hint.
+  List<LedgerEntry> get homeAllEntries => _homeAllEntries;
+  PeriodSummary get homeSummary => _homeSummary;
+
+  String get _monthKey =>
+      '${_month.year.toString().padLeft(4, '0')}-${_month.month.toString().padLeft(2, '0')}';
+  String get _yearKey => _month.year.toString().padLeft(4, '0');
+
   StreamSubscription<void>? _remoteSub;
   Timer? _syncDebounce;
 
@@ -83,9 +122,13 @@ class AppState extends ChangeNotifier {
 
     await _reloadLedgers();
     final activeId = await store.getMeta('active_ledger');
-    _activeLedger = _findLedger(activeId) ?? (_ledgers.isNotEmpty ? _ledgers.first : null);
+    _activeLedger = _resolveActiveLedger(_findLedger(activeId));
+    _homeViewMode = (await store.getMeta('home_view_mode')) == 'year'
+        ? HomeViewMode.year
+        : HomeViewMode.month;
     await _reloadEntries();
     await _reloadMembers();
+    await _reloadBudgets();
 
     _remoteSub?.cancel();
     _remoteSub = cloud?.onRemoteChange.listen((_) => _scheduleSync());
@@ -104,6 +147,36 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
+  /// The active ledger must exist; fall back to the first remaining ledger or
+  /// create a fresh personal ledger when every ledger has been deleted.
+  Ledger? _resolveActiveLedger(Ledger? current) {
+    if (current != null) return current;
+    if (_ledgers.isNotEmpty) return _ledgers.first;
+    return null;
+  }
+
+  Future<void> _reloadBudgets() async {
+    final ledger = _activeLedger;
+    if (ledger == null) {
+      _monthBudgetCents = null;
+      _yearBudgetCents = null;
+      return;
+    }
+    final month = await store.budgetTarget(
+      ledgerId: ledger.id,
+      period: 'month',
+      periodKey: _monthKey,
+    );
+    final year = await store.budgetTarget(
+      ledgerId: ledger.id,
+      period: 'year',
+      periodKey: _yearKey,
+    );
+    if (!identical(_activeLedger, ledger)) return;
+    _monthBudgetCents = month;
+    _yearBudgetCents = year;
+  }
+
   Future<void> _reloadLedgers() async {
     _ledgers = await store.listLedgers();
     // Keep the active ledger object in sync with the reloaded list: ownership
@@ -120,6 +193,10 @@ class AppState extends ChangeNotifier {
       _entries = const [];
       _allMonthEntries = const [];
       _summary = PeriodSummary.zero;
+      _yearExpenseCents = 0;
+      _homeEntries = const [];
+      _homeAllEntries = const [];
+      _homeSummary = PeriodSummary.zero;
       return;
     }
     final all = await store.entriesForLedger(
@@ -127,9 +204,27 @@ class AppState extends ChangeNotifier {
       fromMs: _month.fromMs,
       toMs: _month.toMs,
     );
+    final yearEntries = await store.entriesForLedger(
+      ledger.id,
+      fromMs: DateTime(_month.year, 1, 1).millisecondsSinceEpoch,
+      toMs: DateTime(_month.year + 1, 1, 1).millisecondsSinceEpoch,
+    );
     _allMonthEntries = all;
+    _entries = _filterEntries(all);
+    _summary = summarize(all);
+    _yearExpenseCents = summarize(yearEntries).expenseCents;
 
-    var filtered = all;
+    // The home page follows the display mode (month / whole year). The
+    // monthly fields above stay untouched so 统计 and 家庭 always show month
+    // data while the home page is in year mode.
+    final homeRange = isYearView ? yearEntries : all;
+    _homeAllEntries = homeRange;
+    _homeSummary = summarize(homeRange);
+    _homeEntries = _filterEntries(homeRange);
+  }
+
+  List<LedgerEntry> _filterEntries(List<LedgerEntry> source) {
+    var filtered = source;
     if (_categoryFilter != null) {
       filtered = filtered.where((e) => e.category == _categoryFilter).toList();
     }
@@ -142,8 +237,7 @@ class AppState extends ChangeNotifier {
               categoryLabel(e.category).contains(q))
           .toList();
     }
-    _entries = filtered;
-    _summary = summarize(all);
+    return filtered;
   }
 
   Future<void> _reloadMembers() async {
@@ -161,6 +255,7 @@ class AppState extends ChangeNotifier {
     await store.setMeta('active_ledger', id);
     await _reloadEntries();
     await _reloadMembers();
+    await _reloadBudgets();
     notifyListeners();
   }
 
@@ -168,11 +263,29 @@ class AppState extends ChangeNotifier {
     _month = month;
     _categoryFilter = null;
     await _reloadEntries();
+    await _reloadBudgets();
     notifyListeners();
   }
 
   void nextMonth() => unawaited(setMonth(_month.next()));
   void previousMonth() => unawaited(setMonth(_month.previous()));
+
+  /// Switches the home page between 按月显示 and 按年显示. Filter/search are
+  /// reset because their scope changes with the range.
+  Future<void> setHomeViewMode(HomeViewMode mode) async {
+    if (_homeViewMode == mode) return;
+    _homeViewMode = mode;
+    _categoryFilter = null;
+    _search = '';
+    await store.setMeta('home_view_mode', mode.name);
+    await _reloadEntries();
+    notifyListeners();
+  }
+
+  /// Moves the selected year in year mode (same month number is kept so that
+  /// switching back to month view continues from a familiar month).
+  void previousYear() => unawaited(setMonth(MonthRange(_month.year - 1, _month.month)));
+  void nextYear() => unawaited(setMonth(MonthRange(_month.year + 1, _month.month)));
 
   Future<void> setCategoryFilter(String? category) async {
     _categoryFilter = category;
@@ -185,6 +298,46 @@ class AppState extends ChangeNotifier {
     await _reloadEntries();
     notifyListeners();
   }
+
+  // ---------------------------------------------------------------- budgets
+  /// Sets (or with a null amount clears) the spending target of the active
+  /// ledger for the selected month. Amounts are integer cents > 0.
+  Future<void> setMonthBudget(int? amountCents) async {
+    final ledger = _activeLedger;
+    if (ledger == null) throw StateError('没有可用账本');
+    if (amountCents == null) {
+      await store.clearBudgetTarget(
+          ledgerId: ledger.id, period: 'month', periodKey: _monthKey);
+    } else {
+      await store.setBudgetTarget(
+          ledgerId: ledger.id,
+          period: 'month',
+          periodKey: _monthKey,
+          amountCents: amountCents);
+    }
+    await _reloadBudgets();
+    notifyListeners();
+  }
+
+  /// Sets (or with a null amount clears) the spending target of the active
+  /// ledger for the selected year.
+  Future<void> setYearBudget(int? amountCents) async {
+    final ledger = _activeLedger;
+    if (ledger == null) throw StateError('没有可用账本');
+    if (amountCents == null) {
+      await store.clearBudgetTarget(
+          ledgerId: ledger.id, period: 'year', periodKey: _yearKey);
+    } else {
+      await store.setBudgetTarget(
+          ledgerId: ledger.id,
+          period: 'year',
+          periodKey: _yearKey,
+          amountCents: amountCents);
+    }
+    await _reloadBudgets();
+    notifyListeners();
+  }
+
 
   // --------------------------------------------------------------- entries
   bool canEditEntry(LedgerEntry e) {
@@ -310,6 +463,127 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ---------------------------------------------------------- ledger editing
+  /// Creates a new empty personal ledger owned by the current user.
+  Future<Ledger> createPersonal(String name) async {
+    final ledger = await store.createPersonalLedger(
+      ownerId: _userId,
+      name: name,
+    );
+    await _reloadLedgers();
+    await setActiveLedger(ledger.id);
+    return ledger;
+  }
+
+  /// Renames any ledger (personal owner only; family owner only).
+  Future<void> renameLedger(Ledger ledger, String name) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) throw StateError('请输入账本名称');
+    if (ledger.isFamily && !permissions.canManageFamily(ledger)) {
+      throw StateError('只有账主可以修改家庭账本名称');
+    }
+    if (!ledger.isFamily && ledger.ownerId != _userId) {
+      throw StateError('只有账本拥有者可以修改名称');
+    }
+    await store.renameLedger(ledger.id, trimmed);
+    await _reloadLedgers();
+    if (_activeLedger?.id == ledger.id) {
+      _activeLedger = _findLedger(ledger.id);
+    }
+    notifyListeners();
+    _scheduleSync();
+  }
+
+  /// Whether the current user may delete [ledger] from this device.
+  /// Personal ledgers: only their owner. Family ledgers: the owner (dissolve
+  /// the whole family) or a plain member (leave the family).
+  bool canDeleteLedger(Ledger ledger) {
+    if (ledger.isFamily) {
+      final fid = ledger.familyId;
+      if (fid == null) return false;
+      return permissions.canManageFamily(ledger) ||
+          permissions.canLeaveFamily(ledger);
+    }
+    return ledger.ownerId == _userId;
+  }
+
+  /// Deletes [ledger] from this device.
+  ///
+  /// * Personal ledger: removes it and all its local entries/budgets.
+  /// * Family ledger, owner: dissolves the family (server + members' access).
+  /// * Family ledger, member: leaves the family.
+  ///
+  /// If the deleted ledger was active, another ledger is selected; when none
+  /// remains a fresh "我的账本" is created so the app is always usable.
+  Future<void> deleteLedger(Ledger ledger) async {
+    if (!canDeleteLedger(ledger)) {
+      throw StateError(
+        ledger.isFamily ? '只有账主可以删除家庭账本，成员可以退出家庭' : '只有账本拥有者可以删除账本',
+      );
+    }
+    final cloudOn = cloud?.isEnabled ?? false;
+    if (ledger.isFamily) {
+      final fid = ledger.familyId!;
+      if (cloudOn && isCloudSignedIn) {
+        if (permissions.canManageFamily(ledger)) {
+          await cloud!.deleteFamily(fid);
+        } else {
+          await cloud!.leaveFamily(fid);
+        }
+      }
+    }
+    await store.purgeLedger(ledger.id);
+    await _reloadLedgers();
+    if (_activeLedger?.id == ledger.id) {
+      _activeLedger = _ledgers.isNotEmpty ? _ledgers.first : null;
+      _categoryFilter = null;
+      _search = '';
+    }
+    if (_ledgers.isEmpty) {
+      final fresh = await store.createPersonalLedger(ownerId: _userId);
+      await _reloadLedgers();
+      _activeLedger = fresh;
+    }
+    await store.setMeta('active_ledger', _activeLedger!.id);
+    await _reloadEntries();
+    await _reloadMembers();
+    await _reloadBudgets();
+    notifyListeners();
+  }
+
+  /// Updates the nickname shown in the app and (when signed in) in the cloud
+  /// account metadata and family member lists.
+  Future<void> updateDisplayName(String rawName) async {
+    final name = rawName.trim();
+    if (name.isEmpty) throw StateError('请输入昵称');
+    if (name.length > 20) throw StateError('昵称最多 20 个字');
+    if (name == _displayName) return;
+    final c = cloud;
+    if (c != null && c.isEnabled && isCloudSignedIn) {
+      await c.updateDisplayName(name);
+    }
+    _displayName = name;
+    await store.setMeta('display_name', name);
+    final memberships = await store.updateMemberDisplayName(_userId, name);
+    if (c != null && c.isEnabled && isCloudSignedIn) {
+      for (final member in memberships) {
+        try {
+          await c.updateMemberDisplayName(
+            member.familyId,
+            member.userId,
+            name,
+          );
+        } catch (e) {
+          // The local nickname is already saved; sync retries later.
+          _syncError = '$e';
+        }
+      }
+    }
+    await _reloadMembers();
+    notifyListeners();
+    _scheduleSync();
+  }
+
   Future<String> createInvite() async {
     final ledger = _activeLedger;
     if (ledger == null || !ledger.isFamily) throw StateError('请先进入家庭账本');
@@ -351,23 +625,6 @@ class AppState extends ChangeNotifier {
       await cloud!.removeMember(ledger.familyId!, member.userId);
     }
     await store.removeMember(ledger.familyId!, member.userId);
-    await _reloadMembers();
-    notifyListeners();
-  }
-
-  Future<void> leaveFamily() async {
-    final ledger = _activeLedger;
-    if (ledger == null || ledger.familyId == null) return;
-    if (cloud?.isEnabled ?? false) {
-      await cloud!.leaveFamily(ledger.familyId!);
-    }
-    await store.deleteLedger(ledger.id);
-    await _reloadLedgers();
-    _activeLedger = _ledgers.isNotEmpty ? _ledgers.first : null;
-    if (_activeLedger != null) {
-      await store.setMeta('active_ledger', _activeLedger!.id);
-    }
-    await _reloadEntries();
     await _reloadMembers();
     notifyListeners();
   }

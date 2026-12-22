@@ -41,6 +41,9 @@ abstract class CloudSync {
 
   Future<void> signOut();
 
+  /// Updates the signed-in account's display name (user metadata).
+  Future<void> updateDisplayName(String displayName);
+
   /// Uploads one entry (insert or update, keyed by id).
   Future<void> upsertEntry(LedgerEntry entry);
 
@@ -55,6 +58,14 @@ abstract class CloudSync {
   Future<void> upsertLedger(Ledger ledger);
 
   Future<void> upsertMember(FamilyMember member);
+
+  /// Updates this user's own display name in one family's member list.
+  /// Plain members are allowed to change their own name (RLS update policy).
+  Future<void> updateMemberDisplayName(
+    String familyId,
+    String userId,
+    String displayName,
+  );
 
   Future<List<FamilyMember>> pullMembers(String familyId);
 
@@ -71,4 +82,8 @@ abstract class CloudSync {
   Future<void> removeMember(String familyId, String userId);
 
   Future<void> leaveFamily(String familyId);
+
+  /// Family owner only: permanently deletes the family ledger on the server
+  /// (members, entries, invites and the ledger row itself).
+  Future<void> deleteFamily(String familyId);
 }

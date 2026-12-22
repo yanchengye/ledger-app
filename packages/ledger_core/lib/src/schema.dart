@@ -1,9 +1,11 @@
 import 'package:sqflite_common/sqlite_api.dart';
 
-/// Version 1 schema. All timestamps are local milliseconds since epoch.
-/// Amounts are integer cents. Deletes are soft (`deleted_at`) so that they can
-/// be synced to family members.
-const int kSchemaVersion = 1;
+/// Current local schema version. All timestamps are local milliseconds since
+/// epoch. Amounts are integer cents. Deletes are soft (`deleted_at`) so that
+/// they can be synced to family members.
+///
+/// v2 adds local `budgets`: monthly / yearly spending targets per ledger.
+const int kSchemaVersion = 2;
 
 Future<void> createSchema(DatabaseExecutor db) async {
   await db.execute('''
@@ -61,6 +63,22 @@ Future<void> createSchema(DatabaseExecutor db) async {
     CREATE TABLE app_meta (
       key TEXT PRIMARY KEY,
       value TEXT
+    )
+  ''');
+  await createBudgetsTable(db);
+}
+
+/// Idempotent so it can be used both by a fresh install and by the v1 -> v2
+/// upgrade of an existing local database.
+Future<void> createBudgetsTable(DatabaseExecutor db) async {
+  await db.execute('''
+    CREATE TABLE IF NOT EXISTS budgets (
+      ledger_id TEXT NOT NULL,
+      period TEXT NOT NULL,
+      period_key TEXT NOT NULL,
+      amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (ledger_id, period, period_key)
     )
   ''');
 }
