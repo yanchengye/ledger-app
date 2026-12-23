@@ -135,6 +135,82 @@ class LedgerStore {
     );
   }
 
+  /// Families created on this device while it was not signed in to the cloud
+  /// (for example right after a fresh install, before login) are stored with
+  /// the placeholder id `local` as owner and as the only member row. After
+  /// sign-in they belong to the real account: without this the server would
+  /// reject the owner row (`family_members_insert_owner` requires
+  /// `user_id = auth.uid()`), the family would never reach the cloud, and the
+  /// app would still think the user is not the owner, so deleting the family
+  /// failed with "没有权限". Re-own those pending families for [userId].
+  ///
+  /// Families already owned by a real account are never changed, so switching
+  /// accounts cannot steal another user's family.
+  Future<List<String>> claimLocalFamilyLedgers(String userId) async {
+    if (userId.isEmpty || userId == 'local') return const [];
+    final owned = await db.query(
+      'ledgers',
+      columns: ['id'],
+      where:
+          "kind = 'family' AND owner_id = 'local' AND deleted_at IS NULL",
+    );
+    if (owned.isEmpty) return const [];
+    final ids = [for (final row in owned) row['id'] as String];
+    await db.transaction((txn) async {
+      for (final id in ids) {
+        await txn.update(
+          'ledgers',
+          {'owner_id': userId, 'updated_at': DateTime.now().millisecondsSinceEpoch},
+          where: 'id = ?',
+          whereArgs: [id],
+        );
+        await txn.update(
+          'family_members',
+          {'user_id': userId},
+          where: "family_id = ? AND user_id = 'local' AND role = 'owner'",
+          whereArgs: [id],
+        );
+        // Entries of such a family were created locally by the placeholder
+        // user; re-own them too so the member can keep editing/deleting them.
+        await txn.update(
+          'entries',
+          {'created_by': userId, 'payer_id': userId},
+          where: "ledger_id = ? AND created_by = 'local'",
+          whereArgs: [id],
+        );
+      }
+    });
+    // These families existed only on this device under the placeholder owner;
+    // queue them so the next sync uploads them under the claimed account.
+    for (final id in ids) {
+      await markFamilyPendingUpload(id);
+    }
+    return ids;
+  }
+
+  // Pending family uploads: families created on this device that have not
+  // reached the cloud yet (created while signed out, or the upload failed).
+  // Stored as comma-separated ledger ids in app_meta.
+  static const String _pendingFamiliesKey = 'family_pending_upload_ids';
+
+  Future<Set<String>> pendingFamilyUploads() async {
+    final raw = await getMeta(_pendingFamiliesKey) ?? '';
+    return {
+      for (final id in raw.split(','))
+        if (id.trim().isNotEmpty) id.trim(),
+    };
+  }
+
+  Future<void> markFamilyPendingUpload(String ledgerId) async {
+    final ids = await pendingFamilyUploads()..add(ledgerId);
+    await setMeta(_pendingFamiliesKey, ids.join(','));
+  }
+
+  Future<void> clearFamilyPendingUpload(String ledgerId) async {
+    final ids = await pendingFamilyUploads()..remove(ledgerId);
+    await setMeta(_pendingFamiliesKey, ids.join(','));
+  }
+
   Future<void> renameLedger(String id, String name) async {
     await db.update('ledgers', {
       'name': name.trim().isEmpty ? '未命名账本' : name.trim(),

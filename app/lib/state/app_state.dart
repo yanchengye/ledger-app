@@ -5,6 +5,7 @@ import 'package:ledger_core/ledger_core.dart';
 
 import '../services/family_change_detector.dart';
 import '../services/family_notifications.dart';
+import '../services/huawei_push_service.dart';
 import '../sync/cloud_sync.dart';
 
 /// How the home page aggregates and lists entries: by the selected month or
@@ -52,6 +53,13 @@ class AppState extends ChangeNotifier {
 
   List<FamilyMember> _members = const [];
   List<FamilyMember> get members => _members;
+
+  /// Members of every family ledgers on this device, keyed by family id.
+  /// Permissions for a family must not depend on which ledger is active: the
+  /// ledger switcher lists non-active families too (e.g. a newly-created
+  /// family is deleted from the "我的" list while another ledger is active),
+  /// and a stale/other-family cache would wrongly report "没有权限".
+  Map<String, List<FamilyMember>> _membersByFamily = const {};
 
   String? _categoryFilter;
   String? get categoryFilter => _categoryFilter;
@@ -176,6 +184,22 @@ class AppState extends ChangeNotifier {
 
   bool _familyNotificationsEnabled = false;
 
+  /// Persisted Huawei push token of this device (last successfully uploaded).
+  static const String _pushTokenMetaKey = 'huawei_push_token';
+  static const String _pushTokenRegisteredMetaKey = 'huawei_push_registered';
+  static const String _pushUnregisterPendingKey = 'huawei_push_unregister_pending';
+  String? _pushToken;
+  bool _pushTokenRegistered = false;
+
+  /// Whether this device's Huawei push token is registered on the server.
+  /// When true, Huawei Push delivers family updates (also while the app is
+  /// closed) and the foreground local notification is skipped to avoid
+  /// showing the same update twice.
+  bool get pushTokenRegistered => _pushTokenRegistered;
+
+  /// Huawei push registration needs Android; other platforms always local.
+  bool get isHuaweiPushAvailable => HuaWeiPushService.isAndroid;
+
   /// Whether local notifications for other family members' updates are on.
   /// Off by default; the flag is persisted in app_meta and loaded in [init].
   bool get familyNotificationsEnabled => _familyNotificationsEnabled;
@@ -193,7 +217,13 @@ class AppState extends ChangeNotifier {
 
   bool get isFamilyLedger => _activeLedger?.isFamily ?? false;
 
-  Permissions get permissions => Permissions(userId: _userId, members: _members);
+  Permissions get permissions => Permissions(
+        userId: _userId,
+        members: [
+          ..._members,
+          for (final list in _membersByFamily.values) ...list,
+        ],
+      );
 
   // ------------------------------------------------------------------ init
   Future<void> init() async {
@@ -211,6 +241,7 @@ class AppState extends ChangeNotifier {
       // Restored session on start-up: make sure locally-created personal data
       // belongs to this account as well.
       await store.claimLocalPersonalLedgers(_userId);
+      await store.claimLocalFamilyLedgers(_userId);
     }
 
     await _reloadLedgers();
@@ -224,6 +255,11 @@ class AppState extends ChangeNotifier {
     await _reloadBudgets();
     await _reloadAssets();
     await _reloadAvatars();
+    _pushToken = await store.getMeta(_pushTokenMetaKey);
+    _pushTokenRegistered = _familyNotificationsEnabled &&
+        _pushToken != null &&
+        await store.getMeta(_pushTokenRegisteredMetaKey) == '1';
+    HuaWeiPushService.onTokenUpdated = _onPushTokenUpdated;
 
     _remoteSub?.cancel();
     _remoteSub = cloud?.onRemoteChange.listen((_) => _scheduleSync());
@@ -232,6 +268,9 @@ class AppState extends ChangeNotifier {
 
     if (cloud?.currentUser != null) {
       unawaited(syncNow());
+    }
+    if (_familyNotificationsEnabled && isCloudSignedIn) {
+      unawaited(_ensurePushRegistered());
     }
   }
 
@@ -361,6 +400,15 @@ class AppState extends ChangeNotifier {
   Future<void> _reloadMembers() async {
     final familyId = _activeLedger?.familyId;
     _members = familyId == null ? const [] : await store.membersOf(familyId);
+    final byFamily = <String, List<FamilyMember>>{};
+    for (final ledger in _ledgers) {
+      final fid = ledger.familyId;
+      if (!ledger.isFamily || fid == null) continue;
+      byFamily[fid] = fid == familyId
+          ? _members
+          : await store.membersOf(fid);
+    }
+    _membersByFamily = byFamily;
   }
 
   // --------------------------------------------------------------- setters
@@ -644,13 +692,20 @@ class AppState extends ChangeNotifier {
         joinedAt: DateTime.now().millisecondsSinceEpoch,
       );
       await store.upsertMember(owner);
-      if (cloud?.isEnabled ?? false) {
+      if ((cloud?.isEnabled ?? false) && isCloudSignedIn) {
         try {
           await cloud!.createFamilyRemote(ledger, owner);
           await cloud!.upsertLedger(ledger);
         } catch (e) {
           _syncError = '$e';
+          // The family still exists locally; retry the upload on next sync.
+          await store.markFamilyPendingUpload(ledger.id);
         }
+      } else {
+        // Signed out / local mode: remember it so the family is uploaded under
+        // the real account after sign-in (otherwise the cloud family would
+        // never exist and the user could not dissolve it).
+        await store.markFamilyPendingUpload(ledger.id);
       }
     }
     await setActiveLedger(ledger.id);
@@ -735,13 +790,18 @@ class AppState extends ChangeNotifier {
     final cloudOn = cloud?.isEnabled ?? false;
     if (ledger.isFamily) {
       final fid = ledger.familyId!;
-      if (cloudOn && isCloudSignedIn) {
+      final pending = await store.pendingFamilyUploads();
+      // A family that was never uploaded (created while signed out, e.g. a
+      // fresh install before login) exists only on this device. Its cloud
+      // delete is a no-op, which deleteFamily treats as already deleted.
+      if (cloudOn && isCloudSignedIn && !pending.contains(ledger.id)) {
         if (permissions.canManageFamily(ledger)) {
           await cloud!.deleteFamily(fid);
         } else {
           await cloud!.leaveFamily(fid);
         }
       }
+      await store.clearFamilyPendingUpload(ledger.id);
     }
     await store.purgeLedger(ledger.id);
     await _reloadLedgers();
@@ -760,6 +820,50 @@ class AppState extends ChangeNotifier {
     await _reloadMembers();
     await _reloadBudgets();
     notifyListeners();
+  }
+
+  /// Uploads locally-created families that never reached the cloud (created
+  /// while signed out, or a previous upload attempt failed/was made with the
+  /// placeholder 'local' owner). Called from [syncNow] and before deleting a
+  /// family. Never steals ownership: only families owned by the signed-in user
+  /// are pushed.
+  Future<void> _pushPendingFamilies() async {
+    final c = cloud;
+    if (c == null || !c.isEnabled || !isCloudSignedIn) return;
+    final pending = await store.pendingFamilyUploads();
+    if (pending.isEmpty) return;
+    for (final ledgerId in pending) {
+      final ledger = _findLedger(ledgerId);
+      if (ledger == null || !ledger.isFamily || ledger.ownerId != _userId) {
+        // Deleted or not ours (e.g. account switched): drop the marker.
+        await store.clearFamilyPendingUpload(ledgerId);
+        continue;
+      }
+      var owner = (await store.membersOf(ledger.familyId!))
+          .where((m) => m.userId == _userId && m.isOwner)
+          .toList();
+      if (owner.isEmpty) {
+        owner = [
+          FamilyMember(
+            familyId: ledger.familyId!,
+            userId: _userId,
+            displayName: _displayName,
+            role: 'owner',
+            joinedAt: DateTime.now().millisecondsSinceEpoch,
+          ),
+        ];
+        await store.upsertMember(owner.first);
+      }
+      try {
+        await c.createFamilyRemote(ledger, owner.first);
+        await c.upsertLedger(ledger);
+        await store.clearFamilyPendingUpload(ledgerId);
+      } catch (e) {
+        // Keep the marker so the next sync retries; don't lose the family.
+        _syncError ??= '家庭「${ledger.name}」尚未上传到云端：$e';
+        debugPrint('Pending family upload failed ($ledgerId): $e');
+      }
+    }
   }
 
   /// Updates the nickname shown in the app and (when signed in) in the cloud
@@ -973,9 +1077,11 @@ class AppState extends ChangeNotifier {
     // First sign-in after local use: keep previously created personal entries
     // editable instead of stranding them under the placeholder 'local' owner.
     await store.claimLocalPersonalLedgers(_userId);
+    await store.claimLocalFamilyLedgers(_userId);
     await _reloadLedgers();
     notifyListeners();
     await syncNow();
+    if (_familyNotificationsEnabled) unawaited(_ensurePushRegistered());
   }
 
   Future<String?> signUp(String email, String password, String name) async {
@@ -986,15 +1092,19 @@ class AppState extends ChangeNotifier {
       await store.setMeta('user_id', _userId);
       await store.setMeta('display_name', _displayName);
       await store.claimLocalPersonalLedgers(_userId);
+      await store.claimLocalFamilyLedgers(_userId);
       await _reloadLedgers();
       notifyListeners();
       await syncNow();
+      if (_familyNotificationsEnabled) unawaited(_ensurePushRegistered());
       return null;
     }
     return '注册成功，请到邮箱点击确认链接后再登录';
   }
 
   Future<void> signOut() async {
+    await _unregisterPushTokenBestEffort();
+    _pushTokenRegistered = false;
     await cloud?.signOut();
     _lastSyncedAt = null;
       _databaseUsage = null;
@@ -1022,8 +1132,11 @@ class AppState extends ChangeNotifier {
   /// the cloud sync data flow.
   Future<void> setFamilyNotificationsEnabled(bool enabled) async {
     if (!enabled) {
+      // Stop server-side push for this device as well (best effort).
+      await _unregisterPushTokenBestEffort();
       await store.setMeta(familyNotificationsMetaKey, '0');
       _familyNotificationsEnabled = false;
+      _pushTokenRegistered = false;
       notifyListeners();
       return;
     }
@@ -1045,6 +1158,83 @@ class AppState extends ChangeNotifier {
     await store.setMeta(familyNotificationsMetaKey, '1');
     _familyNotificationsEnabled = true;
     notifyListeners();
+    // Obtain the Huawei push token in the background (HMS may not exist on
+    // non-Huawei phones); local notifications still work meanwhile.
+    if (isCloudSignedIn) unawaited(_ensurePushRegistered());
+  }
+
+  // ----------------------------------------------------------- Huawei push
+  /// Requests this device's Huawei push token (if not already known) and
+  /// registers it on the server so family updates can reach the phone even
+  /// when the app is closed. Never throws; failures simply leave the local
+  /// notification path active and are retried on the next sync.
+  Future<void>? _pushEnsuring;
+
+  Future<void> _ensurePushRegistered() {
+    // Coalesce concurrent callers (init + sync + switch toggle).
+    return _pushEnsuring ??= _doEnsurePushRegistered().whenComplete(() {
+      _pushEnsuring = null;
+    });
+  }
+
+  Future<void> _doEnsurePushRegistered() async {
+    if (!_familyNotificationsEnabled || !isCloudSignedIn) return;
+    if (!HuaWeiPushService.isAndroid) return;
+    final c = cloud;
+    if (c == null || !c.isEnabled) return;
+    final token = await HuaWeiPushService.getToken();
+    if (token == null || token.isEmpty) return;
+    await _registerPushTokenValue(token);
+  }
+
+  Future<void> _registerPushTokenValue(String token) async {
+    final c = cloud;
+    if (c == null || !c.isEnabled || !isCloudSignedIn) return;
+    final previous = _pushToken;
+    await store.setMeta(_pushTokenMetaKey, token);
+    _pushToken = token;
+    try {
+      await c.registerPushToken(token);
+      _pushTokenRegistered = true;
+      await store.setMeta(_pushTokenRegisteredMetaKey, '1');
+      await store.setMeta(_pushUnregisterPendingKey, '0');
+      // HMS rotated the token: remove the stale one for this account.
+      if (previous != null && previous.isNotEmpty && previous != token) {
+        try {
+          await c.unregisterPushToken(previous);
+        } catch (_) {}
+      }
+    } catch (e) {
+      // Table not created yet / offline: foreground local notifications
+      // remain the fallback, and the next sync retries this registration.
+      _pushTokenRegistered = false;
+      await store.setMeta(_pushTokenRegisteredMetaKey, '0');
+      debugPrint('HuaWeiPush register failed: $e');
+    }
+  }
+
+  /// Called by the HMS token stream when the SDK refreshes the token.
+  void _onPushTokenUpdated(String token) {
+    if (!_familyNotificationsEnabled || !isCloudSignedIn) return;
+    unawaited(_registerPushTokenValue(token));
+  }
+
+  Future<void> _unregisterPushTokenBestEffort() async {
+    final token = _pushToken;
+    final c = cloud;
+    if (token == null || token.isEmpty) return;
+    if (c == null || !c.isEnabled || !isCloudSignedIn) return;
+    try {
+      await c.unregisterPushToken(token);
+      _pushTokenRegistered = false;
+      await store.setMeta(_pushTokenRegisteredMetaKey, '0');
+      await store.setMeta(_pushUnregisterPendingKey, '0');
+    } catch (e) {
+      // Offline: remember to remove the server token on the next sync so a
+      // phone that switched notifications off stops receiving pushes.
+      await store.setMeta(_pushUnregisterPendingKey, '1');
+      debugPrint('HuaWeiPush unregister failed: $e');
+    }
   }
 
   /// Detects other members' updates for the family ledgers just pulled and
@@ -1058,6 +1248,7 @@ class AppState extends ChangeNotifier {
     try {
       if (!_familyNotificationsEnabled ||
           !FamilyNotifications.isSupported ||
+          _pushTokenRegistered ||
           pulled.isEmpty) {
         return;
       }
@@ -1113,6 +1304,9 @@ class AppState extends ChangeNotifier {
     try {
       // 0. Discover family ledgers the user can see (e.g. after logging in on
       //    a new device, or after being invited on another device).
+      //    First push families created locally while signed out (or whose
+      //    previous upload failed), so this account becomes their cloud owner.
+      await _pushPendingFamilies();
       final remoteLedgers = await c.pullLedgers();
       for (final rl in remoteLedgers) {
         if (_findLedger(rl.id) == null) {
@@ -1146,11 +1340,44 @@ class AppState extends ChangeNotifier {
         }
       }
 
+      // 0b. Retry the Huawei push token registration (first enable while
+      //     offline, or the device_tokens table was created later). A saved
+      //     token is re-uploaded inline; asking HMS for a token can take a
+      //     while and must not delay the entry sync, so it runs unawaited.
+      if (_familyNotificationsEnabled) {
+        final saved = _pushToken;
+        if (saved != null && !_pushTokenRegistered) {
+          try {
+            await _registerPushTokenValue(saved);
+          } catch (e) {
+            debugPrint('HuaWeiPush register retry: $e');
+          }
+        } else if (saved == null) {
+          unawaited(_ensurePushRegistered());
+        }
+      } else if (await store.getMeta(_pushUnregisterPendingKey) == '1') {
+        await _unregisterPushTokenBestEffort();
+      }
+
       // 1. push local dirty entries
       final dirty = await store.dirtyEntries();
+      final pushedFamilyEntryIds = <String>[];
       for (final e in dirty) {
         await c.upsertEntry(e);
         await store.markSynced(e.id);
+        if (_findLedger(e.ledgerId)?.isFamily ?? false) {
+          pushedFamilyEntryIds.add(e.id);
+        }
+      }
+      // 1a. Ask the server to push these changes to the OTHER family members
+      //     (Huawei Push Kit). Best effort: a missing Edge Function or a
+      //     non-Huawei receiver must never make the entry sync fail.
+      if (pushedFamilyEntryIds.isNotEmpty) {
+        try {
+          await c.notifyFamilyEntryChanges(pushedFamilyEntryIds);
+        } catch (e) {
+          debugPrint('HuaWeiPush notify failed: $e');
+        }
       }
       // 1b. Family targets and avatars are optional extras: when the cloud
       // database has not been upgraded yet (table missing) the rest of the

@@ -132,6 +132,15 @@ class _FakeCloud implements CloudSync {
   Future<void> deleteFamily(String familyId) async {}
 
   @override
+  Future<void> registerPushToken(String token) async {}
+
+  @override
+  Future<void> unregisterPushToken(String token) async {}
+
+  @override
+  Future<void> notifyFamilyEntryChanges(List<String> changedEntryIds) async {}
+
+  @override
   Future<DatabaseUsage> fetchDatabaseUsage() async {
     if (usageFail) throw CloudException('数据库容量查询尚未启用');
     return usage ??

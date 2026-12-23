@@ -1,0 +1,8 @@
+[versions]
+# Keep in sync with the com.android.application plugin version in
+# settings.gradle.kts. Huawei's AGConnect Gradle Plugin (com.huawei.agconnect)
+# reads this catalog entry to determine the Android Gradle Plugin version.
+agp = "8.11.1"
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }

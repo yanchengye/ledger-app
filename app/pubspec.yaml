@@ -24,6 +24,7 @@ dependencies:
   file_selector: ^1.1.0
   image_picker: ^1.2.4
   image: ^4.13.1
+  huawei_push: ^6.15.0+301
 
 dev_dependencies:
   flutter_test:

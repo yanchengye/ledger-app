@@ -81,6 +81,15 @@ class _FakeCloud implements CloudSync {
   Future<void> leaveFamily(String familyId) async {}
   @override
   Future<void> deleteFamily(String familyId) async {}
+
+  @override
+  Future<void> registerPushToken(String token) async {}
+
+  @override
+  Future<void> unregisterPushToken(String token) async {}
+
+  @override
+  Future<void> notifyFamilyEntryChanges(List<String> changedEntryIds) async {}
 }
 
 void main() {
