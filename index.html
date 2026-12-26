@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>爱记账 · 3 秒记一笔</title>
+<meta name="description" content="爱记账：个人 + 家庭共享记账 App，3 秒记一笔，家人共用一本账。" />
+<style>
+  :root { --ink:#1D1D1F; --ink2:#6F6F6C; --primary:#0E8F8D; --primary-deep:#0B6F6D; }
+  * { box-sizing: border-box; margin:0; padding:0; }
+  body { font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; color:var(--ink); background:linear-gradient(180deg,#FBF3EA,#F3E6DB); min-height:100vh; line-height:1.6; }
+  .wrap { max-width:720px; margin:0 auto; padding:40px 20px 64px; }
+  .hero { text-align:center; padding:32px 0 22px; }
+  .logo { width:116px; height:116px; border-radius:28px; box-shadow:0 12px 32px rgba(36,18,16,.20); }
+  h1 { font-size:32px; letter-spacing:4px; margin:18px 0 6px; }
+  .tag { color:#8A7A6B; font-size:15px; }
+  .card { background:rgba(255,255,255,.72); border:1px solid rgba(255,255,255,.92); border-radius:20px; padding:22px; margin-top:22px; box-shadow:0 8px 24px rgba(36,18,16,.06); backdrop-filter:blur(4px); }
+  .card h2 { font-size:18px; margin-bottom:12px; }
+  .feats { list-style:none; }
+  .feats li { padding:7px 0 7px 26px; position:relative; color:#4a463f; font-size:14.5px; }
+  .feats li::before { content:""; position:absolute; left:0; top:13px; width:8px; height:8px; border-radius:50%; background:var(--primary); }
+  .dl-btn { display:block; text-align:center; background:var(--primary); color:#fff; text-decoration:none; font-size:17px; font-weight:700; padding:15px 20px; border-radius:14px; margin-top:16px; box-shadow:0 8px 20px rgba(14,143,141,.3); }
+  .dl-btn:hover { background:var(--primary-deep); }
+  .dl-btn:active { transform:scale(.98); }
+  .hint { color:#8A7A6B; font-size:12.5px; text-align:center; margin-top:12px; }
+  .meta { color:#999792; font-size:12.5px; text-align:center; margin-top:32px; }
+  a.link { color:var(--primary); text-decoration:none; }
+  a.link:hover { text-decoration:underline; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <img class="logo" src="icon/icon.png" alt="爱记账图标" />
+    <h1>爱记账</h1>
+    <div class="tag">3 秒记一笔 · 把日子记清楚</div>
+  </div>
+
+  <div class="card">
+    <h2>这是什么</h2>
+    <p style="color:#4a463f;font-size:14.5px;">「爱记账」是一款个人 + 家庭共享记账 App。随手记一笔，家人共用一本账，谁付了多少、还剩多少一目了然。数据存在本机，登录后家庭账本自动同步。</p>
+  </div>
+
+  <div class="card">
+    <h2>能做什么</h2>
+    <ul class="feats">
+      <li>3 秒记一笔，金额精确到分</li>
+      <li>个人 + 家庭共享账本，凭邀请码拉家人一起记</li>
+      <li>月度 / 年度预算，超支提醒</li>
+      <li>收支统计、分类排行、成员分摊</li>
+      <li>收支日历、账单明细、CSV 导出</li>
+      <li>数据存本机，可选云同步，不记隐私不上传</li>
+    </ul>
+  </div>
+
+  <div class="card" id="download">
+    <h2>下载安装</h2>
+    <p style="color:#4a463f;font-size:14px;">点下面的按钮下载 <b>v0.1.0</b>。会自动识别手机架构；识别不对可手动选。</p>
+    <a class="dl-btn" id="autoBtn" href="#">下载 爱记账</a>
+    <div class="hint">安卓手机下载后，需在系统提示里允许「安装未知来源应用」。</div>
+    <p style="margin-top:14px;font-size:13px;color:#6F6F6C;">手动选择版本：
+      <a class="link" href="https://fcillijucgumbwshikzt.supabase.co/storage/v1/object/public/site/download/app-arm64-v8a-release.apk">arm64</a> ·
+      <a class="link" href="https://fcillijucgumbwshikzt.supabase.co/storage/v1/object/public/site/download/app-armeabi-v7a-release.apk">armv7</a> ·
+      <a class="link" href="https://fcillijucgumbwshikzt.supabase.co/storage/v1/object/public/site/download/app-x86_64-release.apk">x86_64</a>
+    </p>
+  </div>
+
+  <div class="meta">爱记账 · v0.1.0 · 安卓</div>
+</div>
+
+<script>
+  (function () {
+    var BASE = "https://fcillijucgumbwshikzt.supabase.co/storage/v1/object/public/site/download";
+    var ua = navigator.userAgent || "";
+    var name;
+    if (/x86_64/i.test(ua)) name = "app-x86_64-release.apk";
+    else if (/armeabi|armv7|armv6/i.test(ua)) name = "app-armeabi-v7a-release.apk";
+    else name = "app-arm64-v8a-release.apk";
+    document.getElementById("autoBtn").href = BASE + "/" + name;
+  })();
+</script>
+</body>
+</html>
