@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart' show CupertinoTimerPicker, CupertinoTimerPickerMode;
 import 'package:ledger_core/ledger_core.dart';
 
 import '../../state/app_state.dart';
@@ -151,6 +152,108 @@ class _AddEntryPageState extends State<AddEntryPage> {
         _occurredAt.second,
         _occurredAt.millisecond,
       );
+    });
+  }
+
+  /// 选择时分秒：用 CupertinoTimerPicker 滚轮（时:分:秒）选择当天时刻。
+  Future<void> _pickTime() async {
+    final chosen = await showModalBottomSheet<DateTime>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) {
+        var temp = DateTime(
+          _occurredAt.year,
+          _occurredAt.month,
+          _occurredAt.day,
+          _occurredAt.hour,
+          _occurredAt.minute,
+          _occurredAt.second,
+        );
+        return Container(
+          decoration: const BoxDecoration(
+            color: Color(0xFFFBF6F1),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+          ),
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 14),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0x33786A5C),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.only(left: 6),
+                        child: Text(
+                          '选择时刻',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.of(sheetContext).pop(),
+                      child: const Text(
+                        '取消',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.primaryDeep,
+                        ),
+                      ),
+                    ),
+                    FilledButton(
+                      onPressed: () {
+                        Navigator.of(sheetContext).pop(temp);
+                      },
+                      child: const Text('确定'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                SizedBox(
+                  height: 220,
+                  child: CupertinoTimerPicker(
+                    mode: CupertinoTimerPickerMode.hms,
+                    initialTimerDuration: Duration(
+                      hours: _occurredAt.hour,
+                      minutes: _occurredAt.minute,
+                      seconds: _occurredAt.second,
+                    ),
+                    onTimerDurationChanged: (d) {
+                      temp = DateTime(
+                        _occurredAt.year,
+                        _occurredAt.month,
+                        _occurredAt.day,
+                        d.inHours,
+                        d.inMinutes % 60,
+                        d.inSeconds % 60,
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (chosen == null || !mounted) return;
+    setState(() {
+      _occurredAt = chosen;
     });
   }
 
@@ -787,6 +890,14 @@ class _AddEntryPageState extends State<AddEntryPage> {
             ),
             const Divider(height: 1, color: Color(0x0F463728)),
             _buildMetaRow(
+              key: const ValueKey('time-row'),
+              label: '时刻',
+              value: _timeLabel(_occurredAt),
+              icon: Icons.chevron_right_rounded,
+              onTap: _pickTime,
+            ),
+            const Divider(height: 1, color: Color(0x0F463728)),
+            _buildMetaRow(
               key: const ValueKey('payer-row'),
               label: '付款人',
               value: isFamily ? payerName : '我',
@@ -863,6 +974,13 @@ class _AddEntryPageState extends State<AddEntryPage> {
       return '今天 · ${date.month}月${date.day}日';
     }
     return '${date.year}年${date.month}月${date.day}日';
+  }
+
+  String _timeLabel(DateTime date) {
+    final h = date.hour.toString().padLeft(2, '0');
+    final m = date.minute.toString().padLeft(2, '0');
+    final s = date.second.toString().padLeft(2, '0');
+    return '$h:$m:$s';
   }
 
   // ---------------------------------------------------------------- keypad

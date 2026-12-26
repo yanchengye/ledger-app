@@ -221,48 +221,6 @@ class SupabaseCloudSync implements CloudSync {
     );
   }
 
-  // ---------------------------------------------------------- push tokens
-  // Huawei Push Kit device token for the signed-in account. One account may
-  // have several devices; the primary key is the token so a device that
-  // switches accounts just moves the row to the new user (old row must have
-  // been removed at sign-out by the app; RLS only lets owners touch own rows).
-  @override
-  Future<void> registerPushToken(String token) async {
-    final uid = _client.auth.currentUser?.id;
-    if (uid == null) throw CloudException('请先登录');
-    if (token.trim().isEmpty) return;
-    await _client.from('device_tokens').upsert({
-      'token': token,
-      'user_id': uid,
-      'platform': 'huawei',
-      'updated_at': DateTime.now().millisecondsSinceEpoch,
-    }, onConflict: 'token');
-  }
-
-  @override
-  Future<void> unregisterPushToken(String token) async {
-    final uid = _client.auth.currentUser?.id;
-    if (uid == null || token.trim().isEmpty) return;
-    await _client
-        .from('device_tokens')
-        .delete()
-        .eq('token', token)
-        .eq('user_id', uid);
-  }
-
-  @override
-  Future<void> notifyFamilyEntryChanges(List<String> changedEntryIds) async {
-    if (changedEntryIds.isEmpty) return;
-    if (_client.auth.currentUser == null) return;
-    // Huawei Push is server side (Edge Function `push-send`). If the function
-    // is not deployed yet this throws; the caller treats it as best-effort and
-    // local notifications keep working.
-    await _client.functions.invoke('push-send', body: {
-      'entries': [
-        for (final id in changedEntryIds) {'id': id},
-      ],
-    });
-  }
   // ------------------------------------------------------------- mapping
   static Map<String, dynamic> _entryToRow(LedgerEntry e) => {
         'id': e.id,

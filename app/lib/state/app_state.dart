@@ -5,7 +5,7 @@ import 'package:ledger_core/ledger_core.dart';
 
 import '../services/family_change_detector.dart';
 import '../services/family_notifications.dart';
-import '../services/huawei_push_service.dart';
+import '../services/app_window.dart';
 import '../sync/cloud_sync.dart';
 
 /// How the home page aggregates and lists entries: by the selected month or
@@ -184,21 +184,33 @@ class AppState extends ChangeNotifier {
 
   bool _familyNotificationsEnabled = false;
 
-  /// Persisted Huawei push token of this device (last successfully uploaded).
-  static const String _pushTokenMetaKey = 'huawei_push_token';
-  static const String _pushTokenRegisteredMetaKey = 'huawei_push_registered';
-  static const String _pushUnregisterPendingKey = 'huawei_push_unregister_pending';
-  String? _pushToken;
-  bool _pushTokenRegistered = false;
+  // ------------------------------------------------------------ app name
+  /// Meta key persisting the user-chosen app display name.
+  static const String appNameMetaKey = 'app_name';
+  static const String defaultAppName = '爱记账';
+  /// 预置的应用名称（可切换项），按顺序展示。
+  static const List<String> appNameOptions = ['爱记账', 'Aileen'];
+  String _appName = defaultAppName;
 
-  /// Whether this device's Huawei push token is registered on the server.
-  /// When true, Huawei Push delivers family updates (also while the app is
-  /// closed) and the foreground local notification is skipped to avoid
-  /// showing the same update twice.
-  bool get pushTokenRegistered => _pushTokenRegistered;
+  /// User-chosen display name for the app (defaults to 「爱记账」). It is a
+  /// local, per-device setting: the title, about card, exported CSV names
+  /// and the Windows window title follow it.
+  String get appName => _appName;
 
-  /// Huawei push registration needs Android; other platforms always local.
-  bool get isHuaweiPushAvailable => HuaWeiPushService.isAndroid;
+  /// 切换到预置的应用名称之一（见 [appNameOptions]）。返回错误信息或 null。
+  /// Android 上同步调用 [AppWindow.switchLauncherAlias] 切换桌面图标名；
+  /// [pinShortcut] 作为旧桌面的兜底，额外请求固定一个同名快捷方式。
+  Future<String?> updateAppName(String rawName, {bool pinShortcut = false}) async {
+    final name = rawName.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (!appNameOptions.contains(name)) return '未知的应用名称';
+    await store.setMeta(appNameMetaKey, name);
+    _appName = name;
+    notifyListeners();
+    await AppWindow.setTitle(name);
+    unawaited(AppWindow.switchLauncherAlias(name));
+    if (pinShortcut) unawaited(AppWindow.pinShortcut(name));
+    return null;
+  }
 
   /// Whether local notifications for other family members' updates are on.
   /// Off by default; the flag is persisted in app_meta and loaded in [init].
@@ -231,6 +243,8 @@ class AppState extends ChangeNotifier {
     _displayName = await store.getMeta('display_name') ?? '我';
     _familyNotificationsEnabled =
         (await store.getMeta(familyNotificationsMetaKey)) == '1';
+    final storedName = (await store.getMeta(appNameMetaKey) ?? '').trim();
+    _appName = storedName.isEmpty ? defaultAppName : storedName;
 
     final signedIn = cloud?.currentUser;
     if (signedIn != null) {
@@ -255,22 +269,15 @@ class AppState extends ChangeNotifier {
     await _reloadBudgets();
     await _reloadAssets();
     await _reloadAvatars();
-    _pushToken = await store.getMeta(_pushTokenMetaKey);
-    _pushTokenRegistered = _familyNotificationsEnabled &&
-        _pushToken != null &&
-        await store.getMeta(_pushTokenRegisteredMetaKey) == '1';
-    HuaWeiPushService.onTokenUpdated = _onPushTokenUpdated;
 
     _remoteSub?.cancel();
     _remoteSub = cloud?.onRemoteChange.listen((_) => _scheduleSync());
+    unawaited(AppWindow.setTitle(_appName));
     _ready = true;
     notifyListeners();
 
     if (cloud?.currentUser != null) {
       unawaited(syncNow());
-    }
-    if (_familyNotificationsEnabled && isCloudSignedIn) {
-      unawaited(_ensurePushRegistered());
     }
   }
 
@@ -659,7 +666,11 @@ class AppState extends ChangeNotifier {
     if (ledger == null || !permissions.canEdit(ledger, entry)) {
       throw StateError('你没有权限删除这条记录');
     }
-    await store.softDeleteEntry(entry.id);
+    // Family entries are soft-deleted on the server too (tombstone), so mark
+    // them dirty; otherwise only this device would hide them and the next
+    // pull from another member would resurrect / keep the deleted bill.
+    final syncable = ledger.isFamily && (cloud?.isEnabled ?? false);
+    await store.softDeleteEntry(entry.id, syncable: syncable);
     await _reloadEntries();
     notifyListeners();
     _scheduleSync();
@@ -669,7 +680,8 @@ class AppState extends ChangeNotifier {
   Future<void> restoreEntry(LedgerEntry entry) async {
     final ledger = _findLedger(entry.ledgerId);
     if (ledger == null || !permissions.canEdit(ledger, entry)) return;
-    await store.restoreEntry(entry.id);
+    final syncable = ledger.isFamily && (cloud?.isEnabled ?? false);
+    await store.restoreEntry(entry.id, syncable: syncable);
     await _reloadEntries();
     notifyListeners();
     _scheduleSync();
@@ -1081,7 +1093,6 @@ class AppState extends ChangeNotifier {
     await _reloadLedgers();
     notifyListeners();
     await syncNow();
-    if (_familyNotificationsEnabled) unawaited(_ensurePushRegistered());
   }
 
   Future<String?> signUp(String email, String password, String name) async {
@@ -1096,15 +1107,12 @@ class AppState extends ChangeNotifier {
       await _reloadLedgers();
       notifyListeners();
       await syncNow();
-      if (_familyNotificationsEnabled) unawaited(_ensurePushRegistered());
       return null;
     }
     return '注册成功，请到邮箱点击确认链接后再登录';
   }
 
   Future<void> signOut() async {
-    await _unregisterPushTokenBestEffort();
-    _pushTokenRegistered = false;
     await cloud?.signOut();
     _lastSyncedAt = null;
       _databaseUsage = null;
@@ -1132,11 +1140,8 @@ class AppState extends ChangeNotifier {
   /// the cloud sync data flow.
   Future<void> setFamilyNotificationsEnabled(bool enabled) async {
     if (!enabled) {
-      // Stop server-side push for this device as well (best effort).
-      await _unregisterPushTokenBestEffort();
       await store.setMeta(familyNotificationsMetaKey, '0');
       _familyNotificationsEnabled = false;
-      _pushTokenRegistered = false;
       notifyListeners();
       return;
     }
@@ -1158,83 +1163,6 @@ class AppState extends ChangeNotifier {
     await store.setMeta(familyNotificationsMetaKey, '1');
     _familyNotificationsEnabled = true;
     notifyListeners();
-    // Obtain the Huawei push token in the background (HMS may not exist on
-    // non-Huawei phones); local notifications still work meanwhile.
-    if (isCloudSignedIn) unawaited(_ensurePushRegistered());
-  }
-
-  // ----------------------------------------------------------- Huawei push
-  /// Requests this device's Huawei push token (if not already known) and
-  /// registers it on the server so family updates can reach the phone even
-  /// when the app is closed. Never throws; failures simply leave the local
-  /// notification path active and are retried on the next sync.
-  Future<void>? _pushEnsuring;
-
-  Future<void> _ensurePushRegistered() {
-    // Coalesce concurrent callers (init + sync + switch toggle).
-    return _pushEnsuring ??= _doEnsurePushRegistered().whenComplete(() {
-      _pushEnsuring = null;
-    });
-  }
-
-  Future<void> _doEnsurePushRegistered() async {
-    if (!_familyNotificationsEnabled || !isCloudSignedIn) return;
-    if (!HuaWeiPushService.isAndroid) return;
-    final c = cloud;
-    if (c == null || !c.isEnabled) return;
-    final token = await HuaWeiPushService.getToken();
-    if (token == null || token.isEmpty) return;
-    await _registerPushTokenValue(token);
-  }
-
-  Future<void> _registerPushTokenValue(String token) async {
-    final c = cloud;
-    if (c == null || !c.isEnabled || !isCloudSignedIn) return;
-    final previous = _pushToken;
-    await store.setMeta(_pushTokenMetaKey, token);
-    _pushToken = token;
-    try {
-      await c.registerPushToken(token);
-      _pushTokenRegistered = true;
-      await store.setMeta(_pushTokenRegisteredMetaKey, '1');
-      await store.setMeta(_pushUnregisterPendingKey, '0');
-      // HMS rotated the token: remove the stale one for this account.
-      if (previous != null && previous.isNotEmpty && previous != token) {
-        try {
-          await c.unregisterPushToken(previous);
-        } catch (_) {}
-      }
-    } catch (e) {
-      // Table not created yet / offline: foreground local notifications
-      // remain the fallback, and the next sync retries this registration.
-      _pushTokenRegistered = false;
-      await store.setMeta(_pushTokenRegisteredMetaKey, '0');
-      debugPrint('HuaWeiPush register failed: $e');
-    }
-  }
-
-  /// Called by the HMS token stream when the SDK refreshes the token.
-  void _onPushTokenUpdated(String token) {
-    if (!_familyNotificationsEnabled || !isCloudSignedIn) return;
-    unawaited(_registerPushTokenValue(token));
-  }
-
-  Future<void> _unregisterPushTokenBestEffort() async {
-    final token = _pushToken;
-    final c = cloud;
-    if (token == null || token.isEmpty) return;
-    if (c == null || !c.isEnabled || !isCloudSignedIn) return;
-    try {
-      await c.unregisterPushToken(token);
-      _pushTokenRegistered = false;
-      await store.setMeta(_pushTokenRegisteredMetaKey, '0');
-      await store.setMeta(_pushUnregisterPendingKey, '0');
-    } catch (e) {
-      // Offline: remember to remove the server token on the next sync so a
-      // phone that switched notifications off stops receiving pushes.
-      await store.setMeta(_pushUnregisterPendingKey, '1');
-      debugPrint('HuaWeiPush unregister failed: $e');
-    }
   }
 
   /// Detects other members' updates for the family ledgers just pulled and
@@ -1248,7 +1176,6 @@ class AppState extends ChangeNotifier {
     try {
       if (!_familyNotificationsEnabled ||
           !FamilyNotifications.isSupported ||
-          _pushTokenRegistered ||
           pulled.isEmpty) {
         return;
       }
@@ -1340,44 +1267,11 @@ class AppState extends ChangeNotifier {
         }
       }
 
-      // 0b. Retry the Huawei push token registration (first enable while
-      //     offline, or the device_tokens table was created later). A saved
-      //     token is re-uploaded inline; asking HMS for a token can take a
-      //     while and must not delay the entry sync, so it runs unawaited.
-      if (_familyNotificationsEnabled) {
-        final saved = _pushToken;
-        if (saved != null && !_pushTokenRegistered) {
-          try {
-            await _registerPushTokenValue(saved);
-          } catch (e) {
-            debugPrint('HuaWeiPush register retry: $e');
-          }
-        } else if (saved == null) {
-          unawaited(_ensurePushRegistered());
-        }
-      } else if (await store.getMeta(_pushUnregisterPendingKey) == '1') {
-        await _unregisterPushTokenBestEffort();
-      }
-
       // 1. push local dirty entries
       final dirty = await store.dirtyEntries();
-      final pushedFamilyEntryIds = <String>[];
       for (final e in dirty) {
         await c.upsertEntry(e);
         await store.markSynced(e.id);
-        if (_findLedger(e.ledgerId)?.isFamily ?? false) {
-          pushedFamilyEntryIds.add(e.id);
-        }
-      }
-      // 1a. Ask the server to push these changes to the OTHER family members
-      //     (Huawei Push Kit). Best effort: a missing Edge Function or a
-      //     non-Huawei receiver must never make the entry sync fail.
-      if (pushedFamilyEntryIds.isNotEmpty) {
-        try {
-          await c.notifyFamilyEntryChanges(pushedFamilyEntryIds);
-        } catch (e) {
-          debugPrint('HuaWeiPush notify failed: $e');
-        }
       }
       // 1b. Family targets and avatars are optional extras: when the cloud
       // database has not been upgraded yet (table missing) the rest of the
@@ -1399,8 +1293,19 @@ class AppState extends ChangeNotifier {
       // 2. pull family ledgers the user can see
       for (final ledger in _ledgers.where((l) => l.isFamily)) {
         final remote = await c.pullEntries(ledger.id);
+        final remoteIds = <String>{for (final r in remote) r.id};
         for (final r in remote) {
           await store.applyRemoteEntry(r);
+        }
+        // A full pull (sinceUpdatedAt = 0) is authoritative: local entries
+        // marked synced that the server does not have are stale leftovers
+        // (e.g. a duplicate bill that never reached the cloud) and are
+        // removed here so every member sees the same list. Pending `dirty`
+        // edits are never dropped by this check.
+        // Guard for large ledgers: PostgREST caps a response at 1000 rows,
+        // so only trust a result that is clearly complete (not truncated).
+        if (remote.length < 1000) {
+          await store.purgeEntriesAbsentRemotely(ledger.id, remoteIds);
         }
         if (ledger.familyId != null) {
           final ms = await c.pullMembers(ledger.familyId!);

@@ -1,6 +1,10 @@
 #include "flutter_window.h"
 
 #include <optional>
+#include <variant>
+
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -27,6 +31,34 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
+  // Lets the Dart side change the native window title to the user's custom
+  // app name (Mine -> App name). Windows only.
+  app_name_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(),
+          "com.yancy.ledger_app/app_name",
+          &flutter::StandardMethodCodec::GetInstance());
+  app_name_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
+                 result) {
+        if (call.method_name() == "setWindowTitle") {
+          const auto* name = std::get_if<std::string>(call.arguments());
+          if (name != nullptr && !name->empty()) {
+            const std::wstring wide(name->begin(), name->end());
+            HWND hwnd = GetHandle();
+            if (hwnd != nullptr) {
+              ::SetWindowTextW(hwnd, wide.c_str());
+            }
+            result->Success(flutter::EncodableValue(true));
+          } else {
+            result->Success(flutter::EncodableValue(false));
+          }
+        } else {
+          result->NotImplemented();
+        }
+      });
+
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     this->Show();
   });
@@ -40,6 +72,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  app_name_channel_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }

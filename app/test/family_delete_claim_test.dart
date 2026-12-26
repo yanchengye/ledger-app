@@ -20,6 +20,7 @@ class _FakeCloud implements CloudSync {
   final Map<String, Ledger> ledgers = {};
   final Map<String, List<FamilyMember>> members = {};
   final List<String> calls = [];
+  final Map<String, LedgerEntry> entries = {};
 
   @override
   bool get isEnabled => true;
@@ -43,8 +44,6 @@ class _FakeCloud implements CloudSync {
     throw UnimplementedError();
   }
 
-  @override
-  Future<void> notifyFamilyEntryChanges(List<String> changedEntryIds) async {}
 
   @override
   Future<void> signOut() async => _user = null;
@@ -137,18 +136,18 @@ class _FakeCloud implements CloudSync {
   Future<FamilyBudget> upsertFamilyBudget(FamilyBudget budget) async => budget;
 
   @override
-  Future<void> upsertEntry(LedgerEntry entry) async {}
+  Future<void> upsertEntry(LedgerEntry entry) async {
+    entries[entry.id] = entry;
+  }
 
   @override
   Future<List<LedgerEntry>> pullEntries(String ledgerId,
           {int sinceUpdatedAt = 0}) async =>
-      const [];
+      entries.values
+          .where((e) => e.ledgerId == ledgerId && e.updatedAt > sinceUpdatedAt)
+          .toList();
 
-  @override
-  Future<void> registerPushToken(String token) async {}
 
-  @override
-  Future<void> unregisterPushToken(String token) async {}
 }
 
 Future<void> settle(AppState state) async {
@@ -254,5 +253,57 @@ void main() {
     expect(cloud.ledgers, contains(family.id));
     expect(cloud.members[family.familyId!]!.single.isOwner, isTrue);
     expect(await state.store.pendingFamilyUploads(), isEmpty);
+  });
+
+  test('deleting and restoring a family bill is synced to the cloud',
+      () async {
+    await open();
+    await state.signIn('18237872259@163.com', 'x');
+    await state.createFamily('我们家');
+    await settle(state);
+    expect(state.activeLedger!.name, '我们家');
+    final bill = await state.addEntry(
+      type: EntryType.expense,
+      amountCents: 21000,
+      category: 'transport',
+      note: '地铁次卡',
+      occurredAt: DateTime(2026, 12, 22, 21, 32).millisecondsSinceEpoch,
+    );
+    await settle(state);
+    await state.syncNow();
+    expect(cloud.entries[bill.id]!.deletedAt, isNull);
+
+    // Delete on this device: the cloud must receive the soft-deleted row so
+    // it does not come back on the next pull / for other members.
+    await state.deleteEntry(bill);
+    await state.syncNow();
+    expect(cloud.entries[bill.id]!.deletedAt, isNotNull);
+    final localAfterDelete = await state.store.entryById(bill.id);
+    expect(localAfterDelete!.deletedAt, isNotNull);
+
+    // A fresh pull of the tombstone must not resurrect it.
+    await state.syncNow();
+    expect((await state.store.entryById(bill.id))!.deletedAt, isNotNull);
+
+    // Undo restores it locally and in the cloud too.
+    await state.restoreEntry(bill);
+    await state.syncNow();
+    expect(cloud.entries[bill.id]!.deletedAt, isNull);
+    expect((await state.store.entryById(bill.id))!.deletedAt, isNull);
+  });
+
+  test('deleting a personal bill stays on this device', () async {
+    await open();
+    expect(state.activeLedger!.isFamily, isFalse);
+    final bill = await state.addEntry(
+      type: EntryType.expense,
+      amountCents: 500,
+      category: 'food',
+      note: 'local',
+      occurredAt: DateTime(2026, 12, 22).millisecondsSinceEpoch,
+    );
+    await state.deleteEntry(bill);
+    expect(cloud.entries, isEmpty);
+    expect((await state.store.entryById(bill.id))!.syncState, SyncState.local);
   });
 }

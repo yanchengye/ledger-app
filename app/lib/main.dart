@@ -138,7 +138,10 @@ class _SplashHostState extends State<SplashHost> {
       switchInCurve: Curves.easeOut,
       switchOutCurve: Curves.easeIn,
       child: state != null && _ready
-          ? LedgerApp(key: const ValueKey('ledger-app'), state: state)
+          ? LedgerApp(
+              key: const ValueKey('ledger-app'),
+              state: state,
+            )
           : AnnotatedRegion<SystemUiOverlayStyle>(
               value: kImmersiveSystemUiStyle,
               child: MaterialApp(
@@ -374,22 +377,26 @@ class LedgerApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: kImmersiveSystemUiStyle,
-      child: AppScope(
-        state: state,
-        child: MaterialApp(
-          title: '爱记账',
-          debugShowCheckedModeBanner: false,
-          theme: AppTheme.light(),
-          locale: const Locale('zh', 'CN'),
-          supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
-          localizationsDelegates: const [
-            GlobalMaterialLocalizations.delegate,
-            GlobalWidgetsLocalizations.delegate,
-            GlobalCupertinoLocalizations.delegate,
-          ],
-          home: const AppShell(),
+    return AnimatedBuilder(
+      animation: state,
+      builder: (context, _) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: kImmersiveSystemUiStyle,
+        child: AppScope(
+          state: state,
+          child: MaterialApp(
+            // Follows the user's custom app name (「我的 → 应用名称」).
+            title: state.appName,
+            debugShowCheckedModeBanner: false,
+            theme: AppTheme.light(),
+            locale: const Locale('zh', 'CN'),
+            supportedLocales: const [Locale('zh', 'CN'), Locale('en')],
+            localizationsDelegates: const [
+              GlobalMaterialLocalizations.delegate,
+              GlobalWidgetsLocalizations.delegate,
+              GlobalCupertinoLocalizations.delegate,
+            ],
+            home: const AppShell(),
+          ),
         ),
       ),
     );

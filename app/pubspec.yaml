@@ -1,7 +1,7 @@
 name: ledger_app
 description: 爱记账 · 家庭记账 App · Flutter + Supabase（本地可用，可选云同步）
 publish_to: none
-version: 0.1.0+1
+version: 0.2.0+2
 
 environment:
   sdk: '>=3.10.0 <4.0.0'
@@ -24,7 +24,6 @@ dependencies:
   file_selector: ^1.1.0
   image_picker: ^1.2.4
   image: ^4.13.1
-  huawei_push: ^6.15.0+301
 
 dev_dependencies:
   flutter_test:

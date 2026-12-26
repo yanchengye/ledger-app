@@ -515,15 +515,26 @@ class LedgerStore {
         where: 'id = ?', whereArgs: [updated.id]);
   }
 
-  Future<void> softDeleteEntry(String id) async {
+  Future<void> softDeleteEntry(String id, {bool syncable = false}) async {
     final now = DateTime.now().millisecondsSinceEpoch;
-    await db.update('entries', {'deleted_at': now, 'updated_at': now},
+    await db.update(
+        'entries',
+        {
+          'deleted_at': now,
+          'updated_at': now,
+          if (syncable) 'sync_state': SyncState.dirty.wire,
+        },
         where: 'id = ?', whereArgs: [id]);
   }
 
-  Future<void> restoreEntry(String id) async {
+  Future<void> restoreEntry(String id, {bool syncable = false}) async {
     await db.update(
-        'entries', {'deleted_at': null, 'updated_at': DateTime.now().millisecondsSinceEpoch},
+        'entries',
+        {
+          'deleted_at': null,
+          'updated_at': DateTime.now().millisecondsSinceEpoch,
+          if (syncable) 'sync_state': SyncState.dirty.wire,
+        },
         where: 'id = ?', whereArgs: [id]);
   }
 
@@ -617,6 +628,32 @@ class LedgerStore {
   Future<void> markSynced(String id) async {
     await db.update('entries', {'sync_state': SyncState.synced.wire},
         where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// Removes local entries of [ledgerId] that the cloud no longer has.
+  ///
+  /// Entries marked `synced` (or `local`) are supposed to exist on the server.
+  /// If a full pull from the server does not contain them, they are leftovers
+  /// from an earlier sync bug (for example a duplicate bill that only lives on
+  /// one device). Pending `dirty` edits are never touched.
+  Future<int> purgeEntriesAbsentRemotely(
+    String ledgerId,
+    Set<String> remoteIds,
+  ) async {
+    final rows = await db.query(
+      'entries',
+      columns: ['id'],
+      where: 'ledger_id = ? AND sync_state != ?',
+      whereArgs: [ledgerId, SyncState.dirty.wire],
+    );
+    var removed = 0;
+    for (final row in rows) {
+      final id = row['id'] as String;
+      if (remoteIds.contains(id)) continue;
+      await db.delete('entries', where: 'id = ?', whereArgs: [id]);
+      removed++;
+    }
+    return removed;
   }
 
   /// Applies a row received from the server, last-write-wins on updated_at.

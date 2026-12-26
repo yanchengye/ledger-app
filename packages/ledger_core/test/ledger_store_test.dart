@@ -183,4 +183,38 @@ void main() {
     expect(merged.syncState, SyncState.synced);
     expect(await store.dirtyEntries(), isEmpty);
   });
+
+  test('purgeEntriesAbsentRemotely drops stale synced rows but keeps pending edits', () async {
+    final synced = await store.addEntry(
+      ledgerId: ledger.id,
+      createdBy: 'u1',
+      payerId: 'u1',
+      payerName: 'ycy',
+      type: EntryType.expense,
+      amountCents: 21000,
+      category: 'transport',
+      note: '地铁次卡',
+      occurredAt: 1000,
+      syncable: true,
+    );
+    await store.markSynced(synced.id);
+    final pending = await store.addEntry(
+      ledgerId: ledger.id,
+      createdBy: 'u1',
+      payerId: 'u1',
+      payerName: 'ycy',
+      type: EntryType.expense,
+      amountCents: 500,
+      category: 'food',
+      note: 'pending',
+      occurredAt: 1000,
+      syncable: true,
+    );
+    // Server only knows about the pending one's remote twin; the synced row
+    // is a leftover from an earlier duplicate that never reached the cloud.
+    final removed = await store.purgeEntriesAbsentRemotely(ledger.id, {pending.id});
+    expect(removed, 1);
+    expect(await store.entryById(synced.id), isNull);
+    expect((await store.entryById(pending.id))!.syncState, SyncState.dirty);
+  });
 }

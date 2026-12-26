@@ -141,15 +141,18 @@ String sanitizeCsvFileNamePart(String raw, {int maxLength = 40}) {
 String _two(int n) => n.toString().padLeft(2, '0');
 
 /// 导出文件名，例如 `爱记账-我的账本-全部账单-20261222-1730.csv`。
+/// [appName] 为用户自定义的应用名称（默认「爱记账」）。
 String csvExportFileName({
   required String ledgerName,
   required CsvExportRange range,
   required DateTime at,
+  String appName = '爱记账',
 }) {
   final safeName = sanitizeCsvFileNamePart(ledgerName);
   final stamp = '${at.year.toString().padLeft(4, '0')}${_two(at.month)}'
       '${_two(at.day)}-${_two(at.hour)}${_two(at.minute)}';
-  final fileName = '爱记账-$safeName-${range.filePart}-$stamp.csv';
+  final safeApp = sanitizeCsvFileNamePart(appName);
+  final fileName = '$safeApp-$safeName-${range.filePart}-$stamp.csv';
   // 整个文件名也走一遍替换，保证任何输入都得到合法的 Windows 文件名。
   return fileName.replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1F\x7F]'), '_');
 }
@@ -191,6 +194,7 @@ Future<CsvExportResult> exportLedgerCsv(
       ledgerName: ledger.name,
       range: range,
       at: now0,
+      appName: state.appName,
     );
 
     if (Platform.isWindows) {
@@ -226,6 +230,7 @@ Future<CsvExportResult> exportLedgerCsv(
       range: range,
       ledgerName: ledger.name,
       count: count,
+      appName: state.appName,
     );
   } catch (e) {
     return CsvExportResult(
@@ -241,12 +246,13 @@ Future<CsvExportResult> _shareCsvBytes(
   required CsvExportRange range,
   required String ledgerName,
   required int count,
+  String appName = '爱记账',
 }) async {
   final dir = await getTemporaryDirectory();
   final path = p.join(dir.path, fileName);
   final file = File(path);
   await file.writeAsBytes(bytes, flush: true);
-  final subject = '爱记账账单 · ${sanitizeCsvFileNamePart(ledgerName)} · ${range.filePart}';
+  final subject = '$appName账单 · ${sanitizeCsvFileNamePart(ledgerName)} · ${range.filePart}';
   try {
     final result = await SharePlus.instance.share(
       ShareParams(

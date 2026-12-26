@@ -118,17 +118,4 @@ abstract class CloudSync {
   /// Whole-project database usage for the capacity bar on the Mine page.
   /// Reads the `get_database_usage` SQL function in supabase/schema.sql.
   Future<DatabaseUsage> fetchDatabaseUsage();
-
-  /// Registers this device's Huawei push token for the signed-in account,
-  /// so family updates can be delivered even when the app is closed.
-  Future<void> registerPushToken(String token);
-
-  /// Removes a Huawei push token previously registered by this account.
-  Future<void> unregisterPushToken(String token);
-
-  /// Asks the server (Edge Function push-send) to notify the other members
-  /// of the family ledgers about these freshly uploaded entries / deletions.
-  /// [changed] carries the ids of the new, edited and soft-deleted entries;
-  /// the server reads the authoritative rows itself before sending.
-  Future<void> notifyFamilyEntryChanges(List<String> changedEntryIds);
 }

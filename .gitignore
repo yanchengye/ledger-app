@@ -38,6 +38,3 @@ app/android/.kotlin/
 
 # Local secret overrides (public client defaults live in supabase_config.dart).
 app/lib/sync/supabase_config.local.dart
-# Huawei Push config (contains OAuth client secret; never commit)
-app/android/app/agconnect-services.json
-app/android/agconnect-services*.json

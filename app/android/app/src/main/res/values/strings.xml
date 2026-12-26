@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Launcher / recents label. Kept in a UTF-8 strings file instead of
+         inline in the manifest so the Chinese name can never be mangled. -->
+    <string name="app_name">爱记账</string>
+    <string name="app_name_aileen">Aileen</string>
+</resources>

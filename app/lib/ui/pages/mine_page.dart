@@ -4,6 +4,7 @@ import 'package:ledger_core/ledger_core.dart';
 import '../../state/app_state.dart';
 import '../../theme/app_theme.dart';
 import '../../services/avatar_service.dart';
+import '../../services/app_window.dart';
 import '../widgets/asset_icon.dart';
 import '../widgets/database_capacity_card.dart';
 import '../widgets/family_notification_switch.dart';
@@ -138,6 +139,32 @@ class _MinePageState extends State<MinePage> {
     await confirmAndDeleteLedger(context, state, ledger);
   }
 
+  /// 切换预置的应用名称（见 [AppState.appNameOptions]）。名称本地持久化，
+  /// 立刻影响应用内标题、关于页、CSV 文件名、Windows 窗口标题，Android 上
+  /// 通过 activity-alias 切换桌面图标名（老桌面再固定一个同名快捷方式兜底）。
+  Future<void> _editAppName(AppState state) async {
+    final result = await showDialog<_AppNameResult>(
+      context: context,
+      builder: (_) => _AppNameDialog(initialName: state.appName),
+    );
+    if (result == null || !mounted) return;
+    if (result.name == state.appName) return;
+    final error = await state.updateAppName(
+      result.name,
+      pinShortcut: result.pinShortcut,
+    );
+    if (!mounted) return;
+    if (error != null) {
+      _showSnack(error);
+      return;
+    }
+    if (result.pinShortcut && AppWindow.supportsShortcutPin) {
+      _showSnack('名称已切换为「${state.appName}」；已请求在桌面创建同名快捷方式');
+    } else {
+      _showSnack('名称已切换为「${state.appName}」');
+    }
+  }
+
   Future<void> _editNickname(AppState state) async {
     final name = await showDialog<String>(
       context: context,
@@ -249,8 +276,10 @@ class _MinePageState extends State<MinePage> {
         _SyncCard(state: state, busy: _syncBusy, onSync: _sync),
         const SizedBox(height: 10),
         DatabaseCapacityCard(state: state),
+        const SizedBox(height: 10),
+        _AppNameCard(state: state),
         const SectionTitle(title: '关于'),
-        const _AboutCard(),
+        _AboutCard(appName: state.appName),
       ],
     );
   }
@@ -980,43 +1009,49 @@ String _formatSyncTime(DateTime? time) {
 // ------------------------------------------------------------------ about
 
 class _AboutCard extends StatelessWidget {
-  const _AboutCard();
+  const _AboutCard({required this.appName});
+
+  final String appName;
 
   @override
   Widget build(BuildContext context) {
-    return const GlassCard(
-      padding: EdgeInsets.fromLTRB(16, 14, 16, 16),
+    return GlassCard(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Icon(Icons.info_outline, size: 16, color: AppColors.ink2),
-              SizedBox(width: 6),
-              Text(
-                '爱记账 · 版本',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.ink,
+              const Icon(Icons.info_outline, size: 16, color: AppColors.ink2),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  '$appName · 版本',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.ink,
+                  ),
                 ),
               ),
-              Spacer(),
-              Text(
-                '0.1.0',
+              const Spacer(),
+              const Text(
+                '0.2.0',
                 style: TextStyle(fontSize: 12.5, color: AppColors.ink2),
               ),
             ],
           ),
-          SizedBox(height: 12),
-          Text(
+          const SizedBox(height: 12),
+          const Text(
             '所有金额以「分」存储，不会出现浮点误差。个人账本只存在本机；家庭账本需要登录后同步。',
             style: TextStyle(fontSize: 12, height: 1.55, color: AppColors.ink2),
           ),
-          SizedBox(height: 10),
-          Divider(),
-          SizedBox(height: 10),
-          Row(
+          const SizedBox(height: 10),
+          const Divider(),
+          const SizedBox(height: 10),
+          const Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Icon(
@@ -1034,6 +1069,170 @@ class _AboutCard extends StatelessWidget {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+// ------------------------------------------------------------- app name
+
+class _AppNameResult {
+  const _AppNameResult(this.name, {this.pinShortcut = false});
+
+  final String name;
+  final bool pinShortcut;
+}
+
+/// 「应用名称」card: shows the current name and opens the edit dialog.
+class _AppNameCard extends StatelessWidget {
+  const _AppNameCard({required this.state});
+
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final page = context.findAncestorStateOfType<_MinePageState>();
+    return GlassCard(
+      key: const ValueKey('app-name-card'),
+      radius: 22,
+      padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+      onTap: page == null ? null : () => page._editAppName(state),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: AppColors.primary.withValues(alpha: 0.12),
+            ),
+            child: const Icon(
+              Icons.drive_file_rename_outline_rounded,
+              size: 21,
+              color: AppColors.primaryDeep,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  '应用名称',
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '当前：${state.appName} · 点按切换',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 11.5, color: AppColors.ink3),
+                ),
+              ],
+            ),
+          ),
+          const Icon(Icons.chevron_right, size: 20, color: AppColors.ink3),
+        ],
+      ),
+    );
+  }
+}
+
+/// 预置应用名称选择弹窗：按钮点选，直接切换。
+class _AppNameDialog extends StatelessWidget {
+  const _AppNameDialog({required this.initialName});
+
+  final String initialName;
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: const Color(0xFFFBF6F0),
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      title: const Text(
+        '应用名称',
+        style: TextStyle(
+          fontSize: 18,
+          fontWeight: FontWeight.w700,
+          color: AppColors.ink,
+        ),
+      ),
+      contentPadding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            '选择一个预设名称，应用内标题、关于页、导出文件名、电脑窗口标题和安卓桌面图标名都会跟着变。',
+            style: TextStyle(fontSize: 12.5, color: AppColors.ink2, height: 1.5),
+          ),
+          const SizedBox(height: 10),
+          for (final opt in AppState.appNameOptions) ...[
+            _buildOptionButton(context, opt),
+            const SizedBox(height: 8),
+          ],
+          if (AppWindow.supportsShortcutPin)
+            const Padding(
+              padding: EdgeInsets.only(top: 2, bottom: 6),
+              child: Text(
+                '安卓下切换后，桌面图标名会在几秒内刷新；个别桌面可能需要重启桌面才生效。',
+                style: TextStyle(fontSize: 11, color: AppColors.ink3, height: 1.4),
+              ),
+            ),
+        ],
+      ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildOptionButton(BuildContext context, String name) {
+    final selected = name == initialName;
+    return SizedBox(
+      width: double.infinity,
+      child: FilledButton.tonal(
+        key: ValueKey('app-name-option-$name'),
+        style: FilledButton.styleFrom(
+          backgroundColor: selected ? const Color(0xFF0E8F8D) : const Color(0x160E8F8D),
+          foregroundColor: selected ? Colors.white : AppColors.ink,
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        ),
+        onPressed: () => Navigator.of(context).pop(
+          _AppNameResult(
+            name,
+            pinShortcut: AppWindow.supportsShortcutPin && !selected,
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              name,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: selected ? Colors.white : AppColors.ink,
+              ),
+            ),
+            if (selected) ...[
+              const SizedBox(width: 8),
+              const Icon(Icons.check_circle_rounded, size: 18, color: Colors.white),
+            ],
+          ],
+        ),
       ),
     );
   }

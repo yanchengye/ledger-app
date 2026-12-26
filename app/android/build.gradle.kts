@@ -2,8 +2,6 @@ allprojects {
     repositories {
         google()
         mavenCentral()
-        // Huawei AppGallery Connect (Push Kit) artifacts.
-        maven { url = uri("https://developer.huawei.com/repo/") }
     }
 }
 
